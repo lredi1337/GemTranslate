@@ -1559,7 +1559,7 @@
          * Потоковый запрос (SSE): onText получает накопленный текст по мере генерации.
          * Таймаут считается от последнего полученного фрагмента, а не от начала.
          */
-        async function streamGemini(model, payload, { signal, onText } = {}) {
+        async function streamGemini(model, payload, { signal, onText, firstChunkTimeoutMs = STREAM_IDLE_TIMEOUT_MS } = {}) {
             const url = `${API_BASE}/${model}:streamGenerateContent?alt=sse&key=${apiKey}`;
             const body = state.thinkingSupported ? payload : stripThinking(payload);
             const ctrl = new AbortController();
@@ -1568,13 +1568,14 @@
 
             let timedOut = false;
             let idleTimer = null;
-            const armIdle = () => {
+            const armIdle = (ms = STREAM_IDLE_TIMEOUT_MS) => {
                 clearTimeout(idleTimer);
-                idleTimer = setTimeout(() => { timedOut = true; ctrl.abort(); }, STREAM_IDLE_TIMEOUT_MS);
+                idleTimer = setTimeout(() => { timedOut = true; ctrl.abort(); }, ms);
             };
 
             try {
-                armIdle();
+                // Первый фрагмент может прийти не сразу (например, сначала загружается и слушается аудиозапись)
+                armIdle(firstChunkTimeoutMs);
                 const res = await fetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -3463,7 +3464,12 @@ ${sourceRule}
         }
 
         /** Один запрос к Gemini: расшифровать запись и (по желанию) сразу перевести */
-        async function transcribeAudio(base64, { sourceLang, targetLang, mode, translate, signal, suggest = false }) {
+        /**
+         * onTranscript(text, complete) — расшифровка по мере распознавания (ответ приходит потоком: сначала
+         * transcript, потом перевод), onTranslation(text) — перевод по мере генерации. Так сказанное видно сразу,
+         * а ждать приходится только перевод
+         */
+        async function transcribeAudio(base64, { sourceLang, targetLang, mode, translate, signal, suggest = false, onTranscript, onTranslation }) {
             const payload = buildTextPayload('', sourceLang, targetLang, mode, { suggest });
             const langHint = sourceLang === 'auto'
                 ? 'Язык речи определи сам: это может быть любой язык мира.'
@@ -3493,8 +3499,48 @@ ${langHint}
             schema.required = ['transcript', ...schema.required];
             schema.propertyOrdering = ['transcript', 'detectedLanguage', 'translation', ...(suggest ? ['suggestion'] : [])];
 
-            const result = await callGemini(MODEL_NAME, payload, { signal, timeoutMs: PHOTO_TIMEOUT_MS, retries: 1 });
-            const json = extractResponseJson(result);
+            let json = null;
+            // 1) Потоковый режим: расшифровка показывается, как только модель её выдала, перевод — следом
+            if (state.streamSupported && (onTranscript || onTranslation)) {
+                let gotText = false;
+                let shown = null;
+                let transcriptDone = false;
+                try {
+                    const full = await streamGemini(MODEL_NAME, payload, {
+                        signal,
+                        firstChunkTimeoutMs: PHOTO_TIMEOUT_MS,
+                        onText: (partial) => {
+                            gotText = true;
+                            if (!transcriptDone) {
+                                const tr = extractPartialJsonString(partial, 'transcript');
+                                if (!tr) return;
+                                const value = stripPromptLeak(tr.value.trim());
+                                transcriptDone = tr.complete;
+                                if (value !== shown || tr.complete) {
+                                    shown = value;
+                                    onTranscript?.(value, tr.complete);
+                                }
+                                if (!tr.complete) return;
+                            }
+                            if (!translate || !onTranslation) return;
+                            const tl = extractPartialJsonString(partial, 'translation');
+                            if (tl?.value) onTranslation(tl.value);
+                        }
+                    });
+                    json = parseJsonText(full);
+                } catch (err) {
+                    if (isAbort(err) || err?.name === 'TimeoutError') throw err;
+                    if (gotText && !(err instanceof SyntaxError)) throw err;
+                    // Среда не поддерживает потоковые ответы — больше не пытаемся в этой сессии
+                    const transient = err instanceof HttpError && (err.status === 400 || err.status === 429 || err.status >= 500);
+                    if (!transient) state.streamSupported = false;
+                }
+            }
+            // 2) Обычный запрос как запасной путь: расшифровка и перевод приходят вместе
+            if (!json) {
+                const result = await callGemini(MODEL_NAME, payload, { signal, timeoutMs: PHOTO_TIMEOUT_MS, retries: 1 });
+                json = extractResponseJson(result);
+            }
             const data = {
                 transcript: String(json?.transcript || '').trim(),
                 translation: String(json?.translation || '').trim(),
@@ -3736,11 +3782,37 @@ ${langHint}
 
             const base = mainVoiceBase;
             const { sourceLang, targetLang, mode } = state;
+            let transcriptReady = false;  // расшифровка уже в поле
+            let micReleased = false;      // кнопку микрофона уже отпустили — могла начаться новая запись
             const { id, signal } = textReq.begin();
             setLoading(true);
             try {
-                // Если в поле уже был текст — только расшифровка, а перевод потом целиком
-                const data = await transcribeAudio(audio.base64, { sourceLang, targetLang, mode, translate: !base, signal, suggest: true });
+                // Если в поле уже был текст — только расшифровка, а перевод потом целиком.
+                // Расшифровка появляется в поле сразу, как готова, — дальше ждём только перевод
+                let shownTranscript = false;
+                const data = await transcribeAudio(audio.base64, {
+                    sourceLang, targetLang, mode, translate: !base, signal, suggest: true,
+                    onTranscript: (text, complete) => {
+                        if (!textReq.isCurrent(id) || !text) return;
+                        shownTranscript = true;
+                        setSourceText(joinSpeech(base, text));
+                        if (!complete) return;
+                        transcriptReady = true;
+                        hideVoiceRetry();
+                        // Кнопка микрофона снова готова: распознавание закончено, идёт только перевод
+                        if (micMode !== 'idle') done();
+                        micReleased = true;
+                        if (!base) {
+                            stopSpeaking();
+                            hideDidYouMean();
+                            els.targetText.replaceChildren(el('span', 'text-[#5B6478] select-none animate-pulse', t('translating')));
+                            scheduleFitText();
+                        }
+                    },
+                    onTranslation: (text) => {
+                        if (textReq.isCurrent(id) && shownTranscript) renderStreamingPartial(text);
+                    }
+                });
                 if (!textReq.isCurrent(id)) return;
                 hideVoiceRetry(); // запись дошла — сохранённая копия больше не нужна
                 if (!data.transcript) {
@@ -3762,6 +3834,15 @@ ${langHint}
                     if (pendingVoice) pendingVoice.busy = false;
                     return;
                 }
+                // Расшифровка уже в поле, сорвался только перевод — переводим текст обычным путём
+                // (при ошибке там же будет «Повторить»); запись заново отправлять незачем
+                if (transcriptReady && els.sourceText.value.trim()) {
+                    hideVoiceRetry();
+                    textReq.end(id);
+                    setLoading(false);
+                    translateText();
+                    return;
+                }
                 // Сказанное не теряем: сохраняем запись и даём отправить её ещё раз
                 pendingVoice = { audio, busy: false };
                 showVoiceRetry(describeError(err, t('mic.failed')));
@@ -3770,7 +3851,7 @@ ${langHint}
                     setLoading(false);
                     textReq.end(id);
                 }
-                if (micMode !== 'idle') done();
+                if (micMode !== 'idle' && !micReleased) done();
             }
         }
 
