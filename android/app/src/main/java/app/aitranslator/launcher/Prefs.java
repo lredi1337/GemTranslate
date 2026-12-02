@@ -67,6 +67,12 @@ final class Prefs {
         get(c).edit().putLong(ARMED_UNTIL, System.currentTimeMillis() + ms).putString(LAST_RESULT, result).apply();
     }
 
+    /** Продлить ожидание, не трогая «Последний запуск»: ещё нажимаем «Разрешить» */
+    static void extendAtLeast(Context c, long ms) {
+        long until = System.currentTimeMillis() + ms;
+        if (get(c).getLong(ARMED_UNTIL, 0) < until) get(c).edit().putLong(ARMED_UNTIL, until).apply();
+    }
+
     static void disarm(Context c, String result) {
         get(c).edit().putLong(ARMED_UNTIL, 0).putString(LAST_RESULT, result).apply();
     }
@@ -114,6 +120,20 @@ final class Prefs {
         } catch (RuntimeException e) {
             return false;
         }
+    }
+
+    /** Выключить свою службу (только с разрешением из ADB) — например, если запуск отменили до её подключения */
+    static void disableService(Context c) {
+        if (!canToggleService(c)) return;
+        try {
+            android.content.ContentResolver cr = c.getContentResolver();
+            String list = Settings.Secure.getString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            if (TextUtils.isEmpty(list)) return;
+            ComponentName me = new ComponentName(c, AutoClickService.class);
+            List<String> keep = new ArrayList<>();
+            for (String s : list.split(":")) if (!me.equals(ComponentName.unflattenFromString(s))) keep.add(s);
+            Settings.Secure.putString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, TextUtils.join(":", keep));
+        } catch (RuntimeException ignored) {}
     }
 
     static boolean serviceEnabled(Context c) {

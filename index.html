@@ -3223,16 +3223,49 @@ ${sourceRule}
             return navigator.mediaDevices.getUserMedia({ video, audio: false });
         }
 
-        /** Ярлык-приложение просит доступ заранее: запрашиваем микрофон и камеру и сразу их отпускаем */
+        /**
+         * Ярлык-приложение просит доступ заранее: запрашиваем микрофон и камеру и сразу их отпускаем.
+         * Итог пишем в подпись скрытой кнопки — служба ярлыка читает её и знает, когда доступ действительно есть
+         * (раньше она угадывала по тому, появилось ли окно, и иногда уходила раньше времени)
+         */
+        let warmUpBusy = false;
+        function setWarmUpLabel(text) {
+            const warm = document.getElementById('perm-warmup');
+            if (!warm || UI_BASE !== 'ru') return;
+            warm.setAttribute('aria-label', text);
+            warm.textContent = text;
+        }
         async function warmUpPermissions() {
-            if (!navigator.mediaDevices?.getUserMedia) return;
+            if (!navigator.mediaDevices?.getUserMedia || warmUpBusy) return;
+            warmUpBusy = true;
             combinedPermissionTried = true;
+            setWarmUpLabel('Запрашиваю микрофон и камеру');
+            // Окно разрешения могло закрыться само — тогда запрос «висит»; не ждём вечно
+            const withTimeout = (p) => Promise.race([p, new Promise((_, reject) => setTimeout(() => {
+                p.then(s => s.getTracks().forEach(t => t.stop())).catch(() => {});
+                reject(Object.assign(new Error('timeout'), { name: 'PermissionTimeout' }));
+            }, 20000))]);
+            let result = 'Микрофон недоступен';
             try {
-                const s = await navigator.mediaDevices.getUserMedia({ audio: MIC_CONSTRAINTS, video: { facingMode: { ideal: 'environment' } } });
+                const s = await withTimeout(navigator.mediaDevices.getUserMedia({ audio: MIC_CONSTRAINTS, video: { facingMode: { ideal: 'environment' } } }));
                 s.getTracks().forEach(t => t.stop());
-            } catch {
-                // Отказали или камеры нет — при первом нажатии микрофона спросим как обычно
+                result = 'Микрофон и камера готовы';
+            } catch (err) {
+                if (err?.name === 'NotAllowedError' || err?.name === 'SecurityError') {
+                    result = 'Доступ к микрофону запрещён';
+                } else if (err?.name !== 'PermissionTimeout') {
+                    // Камеры нет или она занята — главное микрофон
+                    try {
+                        const s = await withTimeout(navigator.mediaDevices.getUserMedia({ audio: MIC_CONSTRAINTS }));
+                        s.getTracks().forEach(t => t.stop());
+                        result = 'Микрофон и камера готовы';
+                    } catch (e2) {
+                        if (e2?.name === 'NotAllowedError' || e2?.name === 'SecurityError') result = 'Доступ к микрофону запрещён';
+                    }
+                }
             }
+            setWarmUpLabel(result);
+            warmUpBusy = false;
         }
         document.getElementById('perm-warmup')?.addEventListener('click', warmUpPermissions);
         // Подпись кнопки — для ярлыка-приложения на русском телефоне; остальным она не нужна и не должна звучать
