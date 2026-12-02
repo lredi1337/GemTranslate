@@ -898,7 +898,7 @@
             slowSpeech: false,
             torchOn: false,
             torchWanted: false,      // пользователь включил вспышку: держим её и после «Новый снимок»
-            cameraDeviceId: null,    // задняя камера со вспышкой, если её пришлось искать
+            cameraDeviceId: null,    // выбранная задняя камера (основной модуль или та, где есть фонарик)
             variantsOpen: false,
             historyFilter: 'all',
             arChipBlock: null,
@@ -1254,7 +1254,7 @@
                 'translationCancelled': 'Перевод отменён',
                 'clipboard.empty': 'Буфер обмена пуст', 'clipboard.useKeyboard': 'Вставьте текст через меню клавиатуры',
                 'camera.aria': 'Перевод по фото', 'camera.close': 'Закрыть камеру', 'camera.torch': 'Фонарик',
-                'camera.torchUnavailable': 'Фонарик недоступен', 'camera.torchSearch': 'Ищу камеру со вспышкой…', 'camera.torchNative': 'В этом окне вспышка недоступна', 'camera.systemCamera': 'Системная камера', 'camera.shutter': 'Сделать снимок и перевести',
+                'camera.torchUnavailable': 'Фонарик недоступен', 'camera.torchSearch': 'Ищу камеру с фонариком…', 'camera.torchNative': 'В этом окне фонарик недоступен', 'camera.systemCamera': 'Системная камера', 'camera.shutter': 'Сделать снимок и перевести',
                 'camera.fallbackTitle': 'Выберите фото или сделайте снимок',
                 'camera.fallbackText': 'В этом окне прямой видеопоток камеры заблокирован браузером, но вы можете снять кадр камерой телефона или выбрать фото — текст заменится прямо на снимке.',
                 'camera.snap': 'Снять на камеру', 'camera.fromGallery': 'Из галереи', 'camera.scanning': 'Заменяю текст на фото...',
@@ -1317,7 +1317,7 @@
                 'translationCancelled': 'Translation cancelled',
                 'clipboard.empty': 'Clipboard is empty', 'clipboard.useKeyboard': 'Paste the text using the keyboard menu',
                 'camera.aria': 'Photo translation', 'camera.close': 'Close camera', 'camera.torch': 'Flashlight',
-                'camera.torchUnavailable': 'Flashlight unavailable', 'camera.torchSearch': 'Looking for a camera with flash…', 'camera.torchNative': 'Flash is not available in this window', 'camera.systemCamera': 'System camera', 'camera.shutter': 'Take a photo and translate',
+                'camera.torchUnavailable': 'Flashlight unavailable', 'camera.torchSearch': 'Looking for a camera with a flashlight…', 'camera.torchNative': 'Flashlight is not available in this window', 'camera.systemCamera': 'System camera', 'camera.shutter': 'Take a photo and translate',
                 'camera.fallbackTitle': 'Choose a photo or take one',
                 'camera.fallbackText': 'Live camera video is blocked in this window, but you can take a picture with your phone camera or pick a photo — the text will be replaced right on the image.',
                 'camera.snap': 'Take a photo', 'camera.fromGallery': 'From gallery', 'camera.scanning': 'Replacing text on the photo…',
@@ -2253,8 +2253,44 @@
 
         let cameraStartSeq = 0;
 
+        /* Основная задняя камера. Браузер по «задней камере» на многих телефонах открывает широкоугольный модуль
+           (хуже резкость и света, нет фонарика). Android называет камеры «camera2 0, facing back», «camera2 2, facing back»…:
+           основной модуль — задняя с наименьшим номером. Выбор запоминаем на этом телефоне (не в облаке: у другого
+           устройства свои камеры) */
+        const MAIN_CAMERA_KEY = 'yx_ai_translator_main_camera';
+        const loadCameraChoice = () => { try { return localStorage.getItem(MAIN_CAMERA_KEY) || null; } catch { return null; } };
+        function saveCameraChoice(id) {
+            try { id ? localStorage.setItem(MAIN_CAMERA_KEY, id) : localStorage.removeItem(MAIN_CAMERA_KEY); } catch {}
+        }
+        const isBackCameraLabel = (label) => /back|rear|environment|задн|тыльн/i.test(label || '');
+        const isFrontCameraLabel = (label) => /front|user|facing front|перед|фронт/i.test(label || '');
+        const cameraNumber = (label) => {
+            const m = /camera\s*2?\s*(\d+)/i.exec(label || '') || /(\d+)/.exec(label || '');
+            return m ? Number(m[1]) : Infinity;
+        };
+
+        async function pickMainBackCameraId() {
+            let devices = [];
+            try { devices = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput' && d.deviceId); } catch { return null; }
+            const back = devices.filter(d => isBackCameraLabel(d.label));
+            if (!back.length) return null;
+            back.sort((a, b) => cameraNumber(a.label) - cameraNumber(b.label));
+            return back[0].deviceId;
+        }
+
+        let mainCameraChecked = false;   // за сеанс проверяем выбор камеры один раз
+
+        /** Непрерывная автофокусировка, если камера умеет: без неё текст вблизи часто остаётся размытым */
+        function enableContinuousFocus(track) {
+            try {
+                const modes = track?.getCapabilities?.().focusMode || [];
+                if (modes.includes('continuous')) track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+            } catch {}
+        }
+
         async function startLiveCameraStream() {
             stopLiveCameraStream();
+            if (!state.cameraDeviceId) state.cameraDeviceId = loadCameraChoice();
             const seq = ++cameraStartSeq;
             els.cameraFallbackMsg.classList.add('hidden');
             els.cameraVideo.classList.remove('hidden');
@@ -2273,6 +2309,7 @@
                     // Камера со вспышкой пропала (другое устройство, отозвали доступ) — обычная задняя
                     if (!state.cameraDeviceId || err?.name === 'AbortError') throw err;
                     state.cameraDeviceId = null;
+                    saveCameraChoice(null);
                     return requestCameraStream({ facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } });
                 });
                 // Пользователь мог закрыть камеру или уже выбрать фото, пока ждали разрешения
@@ -2284,7 +2321,24 @@
                 state.cameraStream = stream;
                 els.cameraVideo.srcObject = stream;
                 await els.cameraVideo.play();
+                enableContinuousFocus(stream.getVideoTracks()[0]);
                 updateTorchAvailability();
+
+                // Открылась не основная задняя камера — переключаемся на неё (один раз; дальше она запомнена)
+                if (!mainCameraChecked) {
+                    mainCameraChecked = true;
+                    const currentId = stream.getVideoTracks()[0]?.getSettings?.().deviceId;
+                    const mainId = await pickMainBackCameraId();
+                    if (seq !== cameraStartSeq) return;
+                    if (mainId && mainId !== currentId && !state.torchOn) {
+                        state.cameraDeviceId = mainId;
+                        saveCameraChoice(mainId);
+                        await startLiveCameraStream();
+                    } else if (currentId && isBackCameraLabel((await navigator.mediaDevices.enumerateDevices().catch(() => []))
+                        .find(d => d.deviceId === currentId)?.label)) {
+                        saveCameraChoice(currentId);
+                    }
+                }
             } catch {
                 if (seq === cameraStartSeq && isCameraOpen() && isLiveView()) showCameraFallback();
             }
@@ -5843,8 +5897,9 @@ ${langHint}
             let devices = [];
             try { devices = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput' && d.deviceId); } catch { return null; }
             // Сначала задние камеры, фронтальные — в конце (у них вспышки обычно нет)
-            const isFront = (d) => /front|user|перед|фронт/i.test(d.label || '');
-            devices.sort((a, b) => isFront(a) - isFront(b));
+            const isFront = (d) => isFrontCameraLabel(d.label);
+            // Задние по номеру: основной модуль первым
+            devices.sort((a, b) => isFront(a) - isFront(b) || cameraNumber(a.label) - cameraNumber(b.label));
             for (const d of devices) {
                 if (d.deviceId === skipId || isFront(d)) continue;
                 let probe = null;
@@ -5888,6 +5943,7 @@ ${langHint}
                 if (!isCameraOpen() || !isLiveView()) return;
                 if (found) {
                     state.cameraDeviceId = found;
+                    saveCameraChoice(found);
                     state.torchWanted = true;
                     hideToast();
                 }
