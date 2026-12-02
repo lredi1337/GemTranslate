@@ -44,6 +44,11 @@ public class AutoClickService extends AccessibilityService {
     private long warmupAt;          // когда нажали скрытую кнопку «Подготовить микрофон и камеру»
     private long expandedAt;
     private int warmTaps;
+    private int warmTapsSinceAllow; // касаний полоски после последнего «Разрешить»
+    private long lastDialogAt;
+    private long askingSince;       // переводчик сообщил «Запрашиваю…» — ждём окно
+    private boolean geminiSeen;     // Gemini уже был на экране в этом запуске
+    private long lastGeminiAt;
     private boolean splashLiftedForAllow;
     private int allowTaps;
     private long lastAllowTapAt;
@@ -80,6 +85,11 @@ public class AutoClickService extends AccessibilityService {
     protected void onServiceConnected() {
         super.onServiceConnected();
         instance = this;
+        // Ярлык не ждал службу и уже открыл Gemini — показываем заставку и начинаем, как только подключились
+        if (isArmed()) {
+            showSplash();
+            schedule(150);
+        }
     }
 
     @Override
@@ -95,8 +105,9 @@ public class AutoClickService extends AccessibilityService {
      */
     void showSplash() {
         handler.removeCallbacks(splashFailsafe);
-        handler.postDelayed(splashFailsafe, Prefs.ARM_WINDOW_MS + 16_000); // страховка: не висеть вечно
+        handler.postDelayed(splashFailsafe, Prefs.ARM_WINDOW_MS + 30_000); // страховка: не висеть вечно
         if (splash != null) return;
+        if (!isArmed()) return; // запуск уже закончился или отменён
         WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         if (wm == null) return;
         float d = getResources().getDisplayMetrics().density;
@@ -157,13 +168,107 @@ public class AutoClickService extends AccessibilityService {
             splash = root;
         } catch (RuntimeException ignored) {
             // Не получилось показать — работаем без заставки
+            return;
         }
+        showCancelButton(wm, d);
+    }
+
+    /* ---------- Кнопка «Отмена» на заставке ---------- */
+
+    private View cancelButton;
+    private WindowManager.LayoutParams cancelLp;
+    private final Rect cancelBounds = new Rect();
+
+    /**
+     * Отдельное маленькое окно поверх заставки: сама заставка пропускает касания (их получает Gemini),
+     * а эта кнопка — нет. Нажатие останавливает запуск и сразу показывает Gemini
+     */
+    private void showCancelButton(WindowManager wm, float d) {
+        if (cancelButton != null) return;
+        android.widget.TextView b = new android.widget.TextView(this);
+        b.setText("Отмена");
+        b.setTextColor(Color.parseColor("#E3E3E8"));
+        b.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15);
+        b.setGravity(Gravity.CENTER);
+        int padH = Math.round(28 * d), padV = Math.round(12 * d);
+        b.setPadding(padH, padV, padH, padV);
+        b.setMinWidth(Math.round(140 * d));
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setColor(Color.parseColor("#2B2D31"));
+        bg.setStroke(Math.max(1, Math.round(d)), Color.parseColor("#3A3D42"));
+        bg.setCornerRadius(100 * d);
+        b.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(Color.parseColor("#33FFFFFF")), bg, null));
+        b.setContentDescription("Отменить запуск переводчика");
+        b.setOnClickListener(v -> cancelLaunch("Запуск отменён — Gemini открыт как есть"));
+        b.setAlpha(0f);
+        b.animate().alpha(1f).setStartDelay(500).setDuration(300).start();
+
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT);
+        lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        lp.y = Math.round(72 * d);
+        try {
+            wm.addView(b, lp);
+            cancelButton = b;
+            cancelLp = lp;
+        } catch (RuntimeException ignored) {}
+    }
+
+    private void removeCancelButton() {
+        View v = cancelButton;
+        cancelButton = null;
+        cancelLp = null;
+        if (v == null) return;
+        try { ((WindowManager) getSystemService(WINDOW_SERVICE)).removeView(v); } catch (RuntimeException ignored) {}
+    }
+
+    /** Кнопка «Отмена» не должна перехватить касание службы: если точка под ней — на мгновение делаем её «прозрачной» */
+    private boolean underCancelButton(float x, float y) {
+        View v = cancelButton;
+        if (v == null || !v.isAttachedToWindow()) return false;
+        int[] loc = new int[2];
+        v.getLocationOnScreen(loc);
+        cancelBounds.set(loc[0], loc[1], loc[0] + v.getWidth(), loc[1] + v.getHeight());
+        cancelBounds.inset(-Math.round(8 * getResources().getDisplayMetrics().density), -Math.round(8 * getResources().getDisplayMetrics().density));
+        return cancelBounds.contains(Math.round(x), Math.round(y));
+    }
+
+    private void setCancelTouchable(boolean touchable) {
+        View v = cancelButton;
+        WindowManager.LayoutParams lp = cancelLp;
+        if (v == null || lp == null) return;
+        if (touchable) lp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        else lp.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        v.setVisibility(touchable ? View.VISIBLE : View.INVISIBLE);
+        try { ((WindowManager) getSystemService(WINDOW_SERVICE)).updateViewLayout(v, lp); } catch (RuntimeException ignored) {}
+    }
+
+    /** Отменить запуск: убрать заставку сразу, ничего больше не нажимать, выключить службу (если включало приложение) */
+    void cancelLaunch(String why) {
+        if (!isArmed() && splash == null) return;
+        handler.removeCallbacks(scan);
+        scanPosted = false;
+        Prefs.disarm(this, why);
+        session = 0;
+        handler.removeCallbacks(splashFailsafe);
+        removeCancelButton();
+        View v = splash;
+        if (v != null) {
+            stopBreathing();
+            v.animate().alpha(0f).setDuration(150).withEndAction(this::removeSplashNow).start();
+        }
+        turnOffIfAutoManaged(400);
     }
 
     /** Плавно убрать заставку через delayMs (дать переводчику дорисоваться под ней) */
     void hideSplash(long delayMs) {
         handler.removeCallbacks(splashFailsafe);
         handler.postDelayed(() -> {
+            removeCancelButton();
             View v = splash;
             if (v == null) return;
             stopBreathing();
@@ -202,6 +307,7 @@ public class AutoClickService extends AccessibilityService {
     }
 
     private void removeSplashNow() {
+        removeCancelButton();
         stopBreathing();
         splashIcon = null;
         View v = splash;
@@ -252,8 +358,8 @@ public class AutoClickService extends AccessibilityService {
                 if (p.getString(Prefs.LAST_RESULT, "").startsWith("Запущено")) {
                     if (expanded) {
                         finish(expandResult + (warmupAt > 0
-                                ? (allowTaps > 0 ? "; «Разрешить» нажато " + allowTaps + " раз(а), но окно не закрылось" : "; окно разрешений не появилось (" + warmupMethod + ")")
-                                : "; кнопка подготовки микрофона не найдена и касание не удалось — обновите код переводчика в Canvas"), 0);
+                                ? (allowTaps > 0 ? "; «Разрешить» нажато " + allowTaps + " раз(а), но переводчик не подтвердил доступ" : "; окно разрешений не появилось (" + warmupMethod + ")")
+                                : "; переводчик не загрузился или кнопка подготовки микрофона не найдена — обновите код переводчика в Canvas"), 0);
                         return;
                     }
                     finish(openClicked
@@ -270,6 +376,11 @@ public class AutoClickService extends AccessibilityService {
             expanded = false;
             warmupAt = 0;
             warmTaps = 0;
+            warmTapsSinceAllow = 0;
+            lastDialogAt = 0;
+            askingSince = 0;
+            geminiSeen = false;
+            lastGeminiAt = 0;
             splashLiftedForAllow = false;
             allowTaps = 0;
             lastAllowTapAt = 0;
@@ -277,21 +388,35 @@ public class AutoClickService extends AccessibilityService {
             lastClickAt = 0;
             seen.clear();
         }
+        // Пользователь ушёл из Gemini (домой, в другое приложение, «назад» до выхода) — запуск прерываем,
+        // иначе заставка висела бы поверх всего телефона до конца ожидания
+        List<AccessibilityNodeInfo> roots = roots();
+        if (!roots.isEmpty()) {
+            geminiSeen = true;
+            lastGeminiAt = now;
+        } else if (geminiSeen && now - lastGeminiAt > 1500) {
+            cancelLaunch("Запуск прерван: Gemini закрыт или свёрнут");
+            return;
+        } else if (!geminiSeen && now - armedAt > 12_000) {
+            cancelLaunch("Gemini не открылся за 12 секунд — проверьте ссылку в настройках");
+            return;
+        }
+
         if (now - lastClickAt < MIN_GAP_AFTER_CLICK_MS) {
-            schedule(MIN_GAP_AFTER_CLICK_MS - (now - lastClickAt) + 50);
+            schedule(Math.min(400, MIN_GAP_AFTER_CLICK_MS - (now - lastClickAt) + 50));
             return;
         }
 
         // Развернули — дальше доступ к микрофону и камере: скрытая кнопка переводчика, затем «Разрешить» в окне Gemini
         if (expanded) {
-            handlePermissions(now);
+            handlePermissions(now, roots);
             return;
         }
 
         List<String> openLabels = Prefs.labels(this, Prefs.OPEN_LABELS, Prefs.DEFAULT_OPEN);
         List<String> expandLabels = Prefs.labels(this, Prefs.EXPAND_LABELS, Prefs.DEFAULT_EXPAND);
         Found found = new Found();
-        for (AccessibilityNodeInfo root : roots()) walk(root, 0, openLabels, expandLabels, found);
+        for (AccessibilityNodeInfo root : roots) walk(root, 0, openLabels, expandLabels, found);
         p.edit().putString(Prefs.SEEN, String.join(" · ", seen)).apply();
 
         // Переводчик уже развёрнут во весь экран (запуск ярлыка повторно): кнопок нет — сразу к разрешениям
@@ -304,7 +429,7 @@ public class AutoClickService extends AccessibilityService {
             }
             expanded = true;
             expandedAt = now;
-            Prefs.extend(this, 15_000, expandResult + "; прошу доступ к микрофону и камере…");
+            Prefs.extend(this, PERMS_WINDOW_MS, expandResult + "; прошу доступ к микрофону и камере…");
             schedule(300);
             return;
         }
@@ -328,7 +453,7 @@ public class AutoClickService extends AccessibilityService {
                 expanded = true;
                 expandedAt = now;
                 lastClickAt = now;
-                Prefs.extend(this, 15_000, expandResult + "; прошу доступ к микрофону и камере…");
+                Prefs.extend(this, PERMS_WINDOW_MS, expandResult + "; прошу доступ к микрофону и камере…");
                 schedule(800);
                 return;
             }
@@ -344,26 +469,33 @@ public class AutoClickService extends AccessibilityService {
         schedule(400);
     }
 
+    /** Сколько ждать доступ к микрофону после «Развернуть»: переводчик под заставкой ещё загружается */
+    private static final long PERMS_WINDOW_MS = 25_000;
+    /** Полоски переводчика не видно столько времени — касаемся у левого края (переводчик без русской подписи) */
+    private static final long EDGE_TAP_AFTER_MS = 4000;
+    private static final long WARM_RETAP_MS = 3000;
+
+    // Подписи скрытой кнопки переводчика: он сам сообщает, что происходит с доступом
+    private static final String WARM_ASKING = "запрашиваю микрофон и камеру";
+    private static final String WARM_READY = "микрофон и камера готовы";
+    private static final String WARM_DENIED = "доступ к микрофону запрещён";
+    private static final String WARM_FAILED = "микрофон недоступен";
+
     /**
      * После разворачивания: коснуться «пальцем» скрытой полоски переводчика (служебное нажатие Gemini не принимает),
-     * дождаться окна «Требуется разрешение» и коснуться «Разрешить». Успех — только когда окно закрылось
+     * дождаться окна «Требуется разрешение» и коснуться «Разрешить». Готово — когда переводчик сам подтвердил доступ
+     * (новая версия Canvas), а со старой — когда окно закрылось и повторное касание его больше не вызывает
      */
-    private void handlePermissions(long now) {
-        List<AccessibilityNodeInfo> roots = roots();
-
+    private void handlePermissions(long now, List<AccessibilityNodeInfo> roots) {
         List<String> allow = Prefs.labels(this, Prefs.ALLOW_LABELS, Prefs.DEFAULT_ALLOW);
         Found f = new Found();
         for (AccessibilityNodeInfo r : roots) collectDialog(r, 0, allow, f);
         boolean dialog = f.permissionText && f.allow != null;
 
-        if (allowTaps > 0 && !dialog) {
-            // После «Разрешить» переводчик перезагружается — пусть сделает это под заставкой
-            finish(expandResult + "; доступ к микрофону и камере разрешён"
-                    + (splashLiftedForAllow ? " (заставку пришлось убрать на время нажатия)" : ""), 1500);
-            return;
-        }
         if (dialog) {
-            if (allowTaps < 3 && now - lastAllowTapAt > 1200) {
+            lastDialogAt = now;
+            askingSince = 0;
+            if (allowTaps < 6 && now - lastAllowTapAt > 1200) {
                 // Окно разрешений может не принимать касания, пока поверх что-то нарисовано (защита Android).
                 // Первое касание — сквозь заставку; не сработало — убираем её на мгновение, нажимаем и возвращаем
                 if (allowTaps >= 1 && splash != null) {
@@ -376,28 +508,86 @@ public class AutoClickService extends AccessibilityService {
                     }, 120);
                     allowTaps++;
                     lastAllowTapAt = now;
+                    warmTapsSinceAllow = 0;
                 } else if (tapCenter(f.allow)) {
                     allowTaps++;
                     lastAllowTapAt = now;
+                    warmTapsSinceAllow = 0;
                 }
+                Prefs.extendAtLeast(this, 12_000);
             }
             schedule(400);
             return;
         }
 
-        // Касались полоски дважды, а окна разрешений так и нет — значит, доступ уже есть
-        if (warmTaps >= 2 && now - warmupAt > 2500) {
-            finish(expandResult + "; окно разрешений не появилось — похоже, доступ уже есть", 200);
+        // Что сообщает сам переводчик (новая версия Canvas пишет итог в подпись скрытой кнопки)
+        AccessibilityNodeInfo warm = null;
+        String state = "";
+        for (AccessibilityNodeInfo r : roots) {
+            warm = findLabel(r, 0, Prefs.WARMUP_LABEL, WARM_ASKING, WARM_READY, WARM_DENIED, WARM_FAILED);
+            if (warm != null) { state = labelOf(warm); break; }
+        }
+        String allowed = allowTaps > 0 ? "; доступ к микрофону и камере разрешён"
+                + (splashLiftedForAllow ? " (заставку пришлось убрать на время нажатия)" : "") : null;
+        switch (state) {
+            case WARM_READY:
+                finish(expandResult + (allowed != null ? allowed : "; доступ к микрофону и камере уже есть"),
+                        allowed != null ? 1200 : 300);
+                return;
+            case WARM_DENIED:
+                finish(expandResult + "; доступ к микрофону запрещён — разрешите его в окне при первом нажатии микрофона", 300);
+                return;
+            case WARM_FAILED:
+                finish(expandResult + (allowed != null ? allowed : "")
+                        + "; микрофон или камера не отвечают (заняты другим приложением?)", 300);
+                return;
+            case WARM_ASKING:
+                // Запрос идёт — окно вот-вот появится (или уже было нажато и переводчик перезагружается)
+                if (askingSince == 0) askingSince = now;
+                if (now - askingSince > 10_000) {
+                    finish(expandResult + "; переводчик ждёт ответа на запрос доступа, но окна не видно — нажмите «Разрешить» сами", 0);
+                    return;
+                }
+                schedule(400);
+                return;
+            default:
+                askingSince = 0;
+        }
+
+        // Окно только что закрылось: дать переводчику перезагрузиться (или появиться второму окну)
+        if (allowTaps > 0 && now - lastDialogAt < 1500) {
+            schedule(400);
             return;
         }
-        // Окна пока нет: касаемся полоски; если окно не появилось — ещё раз через 3 секунды
-        if (warmTaps < 2 && (warmupAt == 0 || now - warmupAt > 3000)) {
-            AccessibilityNodeInfo warm = null;
-            for (AccessibilityNodeInfo r : roots) if ((warm = findLabel(r, Prefs.WARMUP_LABEL, 0)) != null) break;
-            if (tapWarmupStrip(warm, roots)) {
+
+        boolean dueTap = warmupAt == 0 || now - warmupAt > WARM_RETAP_MS;
+        if (warm != null) {
+            // Касались полоски, окна нет, а переводчик молчит — старая версия Canvas: доступ, похоже, есть.
+            // После «Разрешить» — одно проверочное касание, до него — два
+            int enough = allowTaps > 0 ? 1 : 2;
+            if (warmTapsSinceAllow >= enough && now - warmupAt > 2500) {
+                finish(expandResult + (allowed != null ? allowed : "; окно разрешений не появилось — похоже, доступ уже есть"),
+                        allowed != null ? 1200 : 200);
+                return;
+            }
+            if (dueTap && tapWarmupStrip(warm, roots)) {
                 warmupAt = now;
                 warmTaps++;
-                warmupMethod = warm != null ? "касание по кнопке" : "касание у левого края";
+                warmTapsSinceAllow++;
+                warmupMethod = "касание по кнопке";
+            }
+        } else if (now - expandedAt > EDGE_TAP_AFTER_MS) {
+            // Кнопки с подписью нет: переводчик ещё грузится или он не на русском — касаемся у левого края
+            if (warmTapsSinceAllow >= 3 && now - warmupAt > 2500) {
+                finish(expandResult + (allowed != null ? allowed
+                        : "; окно разрешений не появилось, кнопка подготовки микрофона не найдена — похоже, доступ уже есть"), 200);
+                return;
+            }
+            if (dueTap && tapWarmupStrip(null, roots)) {
+                warmupAt = now;
+                warmTaps++;
+                warmTapsSinceAllow++;
+                warmupMethod = "касание у левого края";
             }
         }
         schedule(400);
@@ -408,10 +598,22 @@ public class AutoClickService extends AccessibilityService {
         Rect r = new Rect();
         node.getBoundsInScreen(r);
         if (r.isEmpty()) return false;
+        return tapAt(r.exactCenterX(), r.exactCenterY());
+    }
+
+    /** Касание «пальцем» в точку экрана; если там кнопка «Отмена» — на время касания она пропускает его в Gemini */
+    private boolean tapAt(float x, float y) {
         Path path = new Path();
-        path.moveTo(r.exactCenterX(), r.exactCenterY());
-        return dispatchGesture(new GestureDescription.Builder()
-                .addStroke(new GestureDescription.StrokeDescription(path, 0, 60)).build(), null, null);
+        path.moveTo(x, y);
+        GestureDescription tap = new GestureDescription.Builder()
+                .addStroke(new GestureDescription.StrokeDescription(path, 0, 60)).build();
+        if (!underCancelButton(x, y)) return dispatchGesture(tap, null, null);
+        setCancelTouchable(false);
+        handler.postDelayed(() -> {
+            dispatchGesture(tap, null, null);
+            handler.postDelayed(() -> setCancelTouchable(true), 400);
+        }, 150);
+        return true;
     }
 
     /** Коснуться прозрачной полоски переводчика: по её месту, а если её не видно — у левого края области Canvas */
@@ -433,10 +635,7 @@ public class AutoClickService extends AccessibilityService {
             x = web.left + density * 1.5f;
             y = web.exactCenterY();
         }
-        Path path = new Path();
-        path.moveTo(x, y);
-        return dispatchGesture(new GestureDescription.Builder()
-                .addStroke(new GestureDescription.StrokeDescription(path, 0, 60)).build(), null, null);
+        return tapAt(x, y);
     }
 
     private Rect largestWebView(AccessibilityNodeInfo n, int depth) {
@@ -455,12 +654,13 @@ public class AutoClickService extends AccessibilityService {
         return best;
     }
 
-    /** Найти узел с подписью — даже скрытый (кнопка переводчика размером 1 px) */
-    private AccessibilityNodeInfo findLabel(AccessibilityNodeInfo n, String label, int depth) {
+    /** Найти узел с одной из подписей — даже скрытый (кнопка переводчика шириной 3 px и прозрачная) */
+    private AccessibilityNodeInfo findLabel(AccessibilityNodeInfo n, int depth, String... labels) {
         if (n == null || depth > MAX_DEPTH) return null;
-        if (label.equals(labelOf(n))) return n;
+        String l = labelOf(n);
+        for (String label : labels) if (label.equals(l)) return n;
         for (int i = 0; i < n.getChildCount(); i++) {
-            AccessibilityNodeInfo hit = findLabel(n.getChild(i), label, depth + 1);
+            AccessibilityNodeInfo hit = findLabel(n.getChild(i), depth + 1, labels);
             if (hit != null) return hit;
         }
         return null;
@@ -536,7 +736,9 @@ public class AutoClickService extends AccessibilityService {
     private void walk(AccessibilityNodeInfo n, int depth, List<String> openLabels, List<String> expandLabels, Found found) {
         if (n == null || depth > MAX_DEPTH) return;
         // Скрытая кнопка переводчика прозрачная — Android может считать её невидимой, поэтому проверяем без этого условия
-        if (Prefs.WARMUP_LABEL.equals(labelOf(n))) found.translatorVisible = true;
+        String own = labelOf(n);
+        if (Prefs.WARMUP_LABEL.equals(own) || WARM_READY.equals(own) || WARM_ASKING.equals(own)
+                || WARM_DENIED.equals(own) || WARM_FAILED.equals(own)) found.translatorVisible = true;
         if (n.isVisibleToUser()) {
             boolean top = inTopBar(n);
             String label = labelOf(n);
@@ -594,14 +796,6 @@ public class AutoClickService extends AccessibilityService {
             }
         }
         // Не нажалось как кнопка — касаемся середины, как пальцем
-        Rect r = new Rect();
-        node.getBoundsInScreen(r);
-        if (r.isEmpty()) return false;
-        Path path = new Path();
-        path.moveTo(r.exactCenterX(), r.exactCenterY());
-        GestureDescription tap = new GestureDescription.Builder()
-                .addStroke(new GestureDescription.StrokeDescription(path, 0, 60))
-                .build();
-        return dispatchGesture(tap, null, null);
+        return tapCenter(node);
     }
 }

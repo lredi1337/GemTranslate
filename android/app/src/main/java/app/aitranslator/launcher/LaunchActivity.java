@@ -20,6 +20,8 @@ public class LaunchActivity extends Activity {
             finish();
             return;
         }
+        // Пока ждём службу, окно ярлыка (прозрачное) не должно забирать касания — телефон остаётся «живым»
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
         // Разрешение из ADB есть: служба включается только на время запуска и потом выключается сама
         if (Prefs.canToggleService(this)) {
             boolean wasOn = Prefs.serviceEnabled(this);
@@ -31,13 +33,42 @@ public class LaunchActivity extends Activity {
         launchNow(url);
     }
 
-    /** Служба подключается не мгновенно — ждём её (до 2 с), чтобы заставка закрыла чат с первого кадра */
+    private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private boolean cancelled;
+
+    /**
+     * Служба подключается не мгновенно — ждём её недолго (до 0,8 с), чтобы заставка закрыла чат с первого кадра.
+     * Не успела — открываем Gemini всё равно: служба покажет заставку, как только подключится
+     */
     private void waitForServiceThenOpen(String url, long startedAt) {
-        if (AutoClickService.instance != null || System.currentTimeMillis() - startedAt > 2000) {
+        if (cancelled) return;
+        if (AutoClickService.instance != null || System.currentTimeMillis() - startedAt > 800) {
             launchNow(url);
             return;
         }
-        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> waitForServiceThenOpen(url, startedAt), 50);
+        handler.postDelayed(() -> waitForServiceThenOpen(url, startedAt), 50);
+    }
+
+    /** «Назад», пока ждём службу, — отменить запуск */
+    @Override
+    public void onBackPressed() {
+        cancelled = true;
+        handler.removeCallbacksAndMessages(null);
+        AutoClickService svc = AutoClickService.instance;
+        if (svc != null) {
+            svc.cancelLaunch("Запуск отменён");
+        } else {
+            Prefs.disarm(this, "Запуск отменён");
+            if (Prefs.get(this).getBoolean(Prefs.AUTO_MANAGED, false)) Prefs.disableService(this);
+        }
+        finish();
+        overridePendingTransition(0, 0);
+    }
+
+    @Override
+    protected void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        super.onDestroy();
     }
 
     private void launchNow(String url) {
