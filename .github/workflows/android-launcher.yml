@@ -72,6 +72,9 @@ jobs:
             Translator.apk
             translator-canvas.txt
           body: |
+            **Рекомендуется полная версия:** создайте Canvas из translator-canvas.txt на компьютере, затем замените
+            его код полным index.html во вкладке «Код» — подробно в README, раздел «Как установить».
+
             **translator-canvas.txt** — файл для Gemini: прикрепите его в новом чате и напишите
             «Сделай Canvas приложение из этого файла, ничего не меняя и не сокращая».
 
