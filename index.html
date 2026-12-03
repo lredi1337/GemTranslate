@@ -805,7 +805,8 @@
             dialog: 'yx_ai_translator_dialog',
             dialogLog: 'yx_ai_translator_dialog_log',
             uiI18n: 'yx_ai_translator_ui_i18n',
-            uiStrings: 'yx_ai_translator_ui_strings'
+            uiStrings: 'yx_ai_translator_ui_strings',
+            session: 'yx_ai_translator_session'
         };
 
         const IS_TOUCH = (navigator.maxTouchPoints || 0) > 0 || 'ontouchstart' in window
@@ -1100,7 +1101,7 @@
          * привязанное к аккаунту. Локальная копия — для мгновенного старта, облачная — между запусками.
          */
         const CLOUD_KEYS = new Set(['yx_ai_translator_langs', 'yx_ai_translator_mode', 'yx_ai_translator_history',
-            'yx_ai_translator_recent_langs', 'yx_ai_translator_prefs', 'yx_ai_translator_dialog', 'yx_ai_translator_dialog_log']);
+            'yx_ai_translator_recent_langs', 'yx_ai_translator_prefs', 'yx_ai_translator_dialog', 'yx_ai_translator_dialog_log', 'yx_ai_translator_session']);
         const LOCAL_TS_KEY = 'yx_ai_translator_ts';
         // Пока человек ничего не нажал, записи — это значения по умолчанию при запуске: они не должны затирать облако
         let userActed = false;
@@ -3027,6 +3028,7 @@ ${sourceRule}
             els.variantsBtn.disabled = !translation;
             syncFavButton();
             scheduleFitText();
+            scheduleSaveSession();
         }
 
         function resetTranslationOutput() {
@@ -3038,6 +3040,7 @@ ${sourceRule}
             state.lastSourceText = '';
             state.detectedLangName = '';
             setLoading(false);
+            scheduleSaveSession();
             els.targetText.replaceChildren(el('span', 'text-[#5B6478] select-none', t('translation')));
             scheduleFitText();
             els.detectedBadge.classList.add('opacity-0');
@@ -5199,6 +5202,7 @@ ${langHint}
                 { translation: text, translit: '', detectedLang: state.detectedLangName });
             els.targetText.textContent = text;
             scheduleFitText();
+            scheduleSaveSession();
             saveToHistory({
                 sourceText: els.sourceText.value.trim(),
                 targetText: text,
@@ -6490,6 +6494,111 @@ ${langHint}
         }
 
         /** Перечитать сохранённое (после загрузки из облака) и перерисовать экран */
+        /* =========================================================
+         * Возврат туда, где были
+         *
+         * Gemini иногда перезагружает переводчик, пока он в фоне (или Android выгружает страницу из памяти).
+         * Чтобы после этого не начинать с пустого экрана, запоминаем «сессию»: текст, перевод, открытый экран,
+         * черновик в диалоге. Запись уходит и в облако Canvas — память браузера при перезагрузке может пропасть.
+         * Текст с переводом возвращаем, если прошло до 12 часов (перевод — сохранённый, без нового запроса),
+         * открытый экран — до 30 минут: на следующий день открывать камеру или диалог было бы странно
+         * ========================================================= */
+        const SESSION_TEXT_MS = 12 * 60 * 60 * 1000;
+        const SESSION_SCREEN_MS = 30 * 60 * 1000;
+        const SESSION_MAX_CHARS = 5000;
+        let sessionTimer = 0;
+        let sessionLast = '';
+        let sessionRestoredTs = 0;
+
+        function currentScreen() {
+            if (!els.showModal.classList.contains('hidden')) return 'show';
+            if (isCameraOpen()) return 'camera';
+            if (isDialogOpen()) return 'dialog';
+            if (!els.historyModal.classList.contains('hidden')) return 'history';
+            return 'main';
+        }
+
+        function saveSessionNow() {
+            clearTimeout(sessionTimer);
+            const src = els.sourceText.value.slice(0, SESSION_MAX_CHARS);
+            const hasTr = !!state.lastTranslation && state.lastSourceText === src.trim();
+            const data = {
+                screen: currentScreen(),
+                src,
+                tr: hasTr ? state.lastTranslation : '',
+                translit: hasTr ? (state.lastTranslit || '') : '',
+                detected: hasTr ? (state.detectedLangName || '') : '',
+                draft: els.dialogInput.value.slice(0, SESSION_MAX_CHARS)
+            };
+            const raw = JSON.stringify(data);
+            if (raw === sessionLast) return;   // ничего не поменялось — не пишем
+            sessionLast = raw;
+            storage.set(STORAGE_KEYS.session, { ...data, ts: Date.now() });
+        }
+
+        function scheduleSaveSession() {
+            clearTimeout(sessionTimer);
+            sessionTimer = setTimeout(saveSessionNow, 500);
+        }
+
+        /** Экран «чистый» — человек ещё ничего не начал: текста нет, поверх главного ничего не открыто */
+        function isBlankScreen() {
+            return !els.sourceText.value && currentScreen() === 'main';
+        }
+
+        /** Вернуть сохранённую сессию. Вызывается при запуске и ещё раз, когда подтянулось облако */
+        function restoreSession() {
+            const s = storage.get(STORAGE_KEYS.session);
+            if (!s || typeof s !== 'object' || typeof s.ts !== 'number' || s.ts === sessionRestoredTs) return;
+            // Уже восстанавливали или человек успел что-то начать — не мешаем ему
+            if (sessionRestoredTs || !isBlankScreen()) return;
+            const age = Date.now() - s.ts;
+            if (age < 0 || age > SESSION_TEXT_MS) return;
+            sessionRestoredTs = s.ts;
+
+            const src = typeof s.src === 'string' ? s.src : '';
+            if (src.trim()) {
+                els.sourceText.value = src;
+                updateClearBtnVisibility();
+                if (typeof s.tr === 'string' && s.tr) {
+                    const text = src.trim();
+                    const data = { translation: s.tr, translit: s.translit || '', detectedLang: s.detected || '' };
+                    translationCache.set(translationKey(text, state.sourceLang, state.targetLang, state.mode), data);
+                    renderTranslation(data.translation, data.translit, data.detectedLang, text);
+                } else {
+                    translateText();
+                }
+            }
+            if (typeof s.draft === 'string' && s.draft && !els.dialogInput.value) {
+                els.dialogInput.value = s.draft;
+                autosizeDialogInput();
+            }
+            if (age > SESSION_SCREEN_MS) return;
+            switch (s.screen) {
+                case 'dialog': openDialogMode(); break;
+                case 'history': openHistoryModal(); break;
+                case 'show': if (state.lastTranslation) openShowMode(); break;
+                case 'camera': openCameraMode(); break;
+            }
+        }
+
+        function setupSessionSaving() {
+            sessionLast = JSON.stringify((({ ts, ...rest }) => rest)(storage.get(STORAGE_KEYS.session) || {}));
+            els.sourceText.addEventListener('input', scheduleSaveSession);
+            els.dialogInput.addEventListener('input', scheduleSaveSession);
+            // Открыли или закрыли экран — запоминаем
+            const watch = new MutationObserver(scheduleSaveSession);
+            [els.dialogModal, els.cameraModal, els.historyModal, els.showModal]
+                .forEach(el => watch.observe(el, { attributes: true, attributeFilter: ['class'] }));
+            // Свернули — сохраняем сразу и сразу отправляем в облако: страницу могут выгрузить в любой момент
+            document.addEventListener('visibilitychange', () => {
+                if (!document.hidden) return;
+                saveSessionNow();
+                flushCloud();
+            });
+            window.addEventListener('pagehide', () => { saveSessionNow(); flushCloud(); });
+        }
+
         function applyStoredState() {
             restoreSettings();
             syncLanguageUI();
@@ -6501,6 +6610,7 @@ ${langHint}
                 syncDialogLangsFromMain();
                 renderDialog();
             }
+            restoreSession();   // из облака пришла сессия новее — возвращаемся туда, где были
         }
 
         function init() {
@@ -6520,6 +6630,8 @@ ${langHint}
             setupVoiceInput();
             initEvents();
             initExtraEvents();
+            setupSessionSaving();
+            restoreSession();
             initCloudSync(); // в фоне: сохранённое между запусками подтянется через секунду-две
             if (uiNeedsTranslation) {
                 // Самый первый запуск: пару секунд показываем заставку, а не английский интерфейс, который тут же сменится
