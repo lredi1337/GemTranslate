@@ -48,7 +48,18 @@ final class Prefs {
         return c.getSharedPreferences("launcher", Context.MODE_PRIVATE);
     }
 
-    static String url(Context c) { return get(c).getString(URL, "").trim(); }
+    static String url(Context c) { return chatUrl(get(c).getString(URL, "")); }
+
+    /**
+     * Ссылка на чат в том виде, который принимает приложение Gemini.
+     * Если в браузере вошли в несколько аккаунтов Google, ссылка второго выглядит как gemini.google.com/u/1/app/…:
+     * приложение Gemini такую не открывает, и Android отдаёт её браузеру. Номер аккаунта убираем —
+     * приложение откроет чат в своём текущем аккаунте
+     */
+    static String chatUrl(String raw) {
+        String u = raw == null ? "" : raw.trim();
+        return u.replaceFirst("^(https?://gemini\\.google\\.com)/u/\\d+(?=/)", "$1");
+    }
 
     static List<String> labels(Context c, String key, String def) {
         List<String> out = new ArrayList<>();

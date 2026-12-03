@@ -105,13 +105,16 @@ public class LaunchActivity extends Activity {
 
     /** Открыть ссылку в приложении Gemini, а если его нет — чем откроется */
     static boolean openChat(Context c, String url) {
-        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        intent.setPackage(Prefs.GEMINI_PACKAGES[0]);
-        try {
-            c.startActivity(intent);
-            return true;
-        } catch (ActivityNotFoundException ignored) {
-            // Gemini не принимает эту ссылку напрямую — пусть система выберет
+        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(Prefs.chatUrl(url))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        // Сначала приложение Gemini, затем Google (на части телефонов Gemini живёт внутри него), и только потом — что выберет система
+        for (String pkg : Prefs.GEMINI_PACKAGES) {
+            intent.setPackage(pkg);
+            try {
+                c.startActivity(intent);
+                return true;
+            } catch (ActivityNotFoundException ignored) {
+                // это приложение ссылку не принимает — пробуем следующее
+            }
         }
         intent.setPackage(null);
         try {

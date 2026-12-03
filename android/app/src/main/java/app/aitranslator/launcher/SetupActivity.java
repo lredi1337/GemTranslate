@@ -131,7 +131,8 @@ public class SetupActivity extends Activity {
     }
 
     private boolean save() {
-        String u = url.getText().toString().trim();
+        String u = Prefs.chatUrl(url.getText().toString());
+        url.setText(u);
         if (!u.startsWith("http://") && !u.startsWith("https://")) {
             toast("Вставьте ссылку, которая начинается с https://");
             return false;
