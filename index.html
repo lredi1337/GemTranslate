@@ -4439,7 +4439,7 @@ ${langHint}
             const EDGE_SYSTEM = 24;     // px от края — отдаём системному жесту
             const EDGE_ZONE = 72;       // px от края — дальше уже обычные касания
             const COMMIT = 96;          // px сдвига, после которых жест срабатывает
-            const FLING = 0.6;          // px/мс — быстрый взмах срабатывает раньше порога
+            const FLING = 0.45;         // px/мс — быстрый взмах срабатывает раньше порога
             const ANIM_MS = 220;
             const EASE = 'cubic-bezier(0.2, 0, 0, 1)';
             const ind = els.edgeBack;
@@ -4501,7 +4501,7 @@ ${langHint}
                 const fromLeft = t0.clientX > EDGE_SYSTEM && t0.clientX <= EDGE_ZONE;
                 const fromRight = t0.clientX < window.innerWidth - EDGE_SYSTEM && t0.clientX >= window.innerWidth - EDGE_ZONE;
                 if (!fromLeft && !fromRight) return;
-                g = { x: t0.clientX, y: t0.clientY, side: fromLeft ? 1 : -1, active: false, dx: 0, t: e.timeStamp, vx: 0, layers: [] };
+                g = { x: t0.clientX, y: t0.clientY, side: fromLeft ? 1 : -1, active: false, dx: 0, samples: [], layers: [] };
             }, { passive: true, capture: true });
 
             document.addEventListener('touchmove', (e) => {
@@ -4518,9 +4518,9 @@ ${langHint}
                     if (isDialogMenuOpen()) closeDialogMenu();
                 }
                 const ndx = Math.max(0, (t1.clientX - g.x) * g.side);
-                const dt = Math.max(1, e.timeStamp - g.t);
-                g.vx = 0.7 * g.vx + 0.3 * ((ndx - g.dx) / dt);   // сглаженная скорость для «взмаха»
-                g.dx = ndx; g.t = e.timeStamp; g.y = t1.clientY;
+                g.dx = ndx; g.y = t1.clientY;
+                g.samples.push({ t: performance.now(), dx: ndx });   // для скорости «взмаха» за последние ~100 мс
+                if (g.samples.length > 12) g.samples.shift();
                 if (e.cancelable) e.preventDefault();   // пока тянем жест, страница не прокручивается и не выделяет текст
                 if (!raf) raf = requestAnimationFrame(render);
             }, { passive: false, capture: true });
@@ -4554,7 +4554,10 @@ ${langHint}
 
             document.addEventListener('touchend', () => {
                 if (!g) return;
-                settle(g.active && (g.dx >= COMMIT || (g.dx >= 40 && g.vx >= FLING)));
+                const now = performance.now();
+                const first = g.samples.find(sm => now - sm.t <= 100) || g.samples[g.samples.length - 1];
+                const vx = first ? (g.dx - first.dx) / Math.max(16, now - first.t) : 0;
+                settle(g.active && (g.dx >= COMMIT || (g.dx >= 40 && vx >= FLING)));
             }, { capture: true });
             // Касание забрала система (её жест «назад») — наше окно возвращаем на место, ничего не закрываем
             document.addEventListener('touchcancel', () => settle(false), { capture: true });
