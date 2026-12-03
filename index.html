@@ -4424,59 +4424,142 @@ ${langHint}
         }
 
         /**
-         * Свайп от левого или правого края к центру — назад на главный экран (закрывает все открытые окна),
-         * как жест «назад» в Android. Если системный жест телефона перехватит касание у самого края,
-         * сработает он — поэтому зона чуть шире системной
+         * Жест «назад»: свайп от края к центру закрывает все окна и возвращает на главный экран.
+         *
+         * Конфликт с системным жестом. Самую крайнюю полосу экрана (EDGE_SYSTEM) телефон забирает под свой «назад»,
+         * и если наша зона её перекрывает, срабатывают оба жеста сразу. Поэтому наш жест начинается чуть дальше от края —
+         * с полосы EDGE_SYSTEM…EDGE_ZONE; от самого края работает только системный. Если система всё же перехватила
+         * касание (пришёл touchcancel), окно плавно возвращается на место и ничего не закрывается.
+         *
+         * Плавность. Окно едет за пальцем, как «предиктивный назад» в Android: чуть уменьшается, сдвигается и тускнеет,
+         * под ним виден главный экран. Отпустили дальше порога (или быстрым движением) — окно уезжает с анимацией,
+         * и только потом закрывается; не дотянули — плавно возвращается. Всё через transform/opacity в requestAnimationFrame
          */
         function setupEdgeBackGesture() {
-            const EDGE = 36, TRIGGER = 72;
+            const EDGE_SYSTEM = 24;     // px от края — отдаём системному жесту
+            const EDGE_ZONE = 72;       // px от края — дальше уже обычные касания
+            const COMMIT = 96;          // px сдвига, после которых жест срабатывает
+            const FLING = 0.6;          // px/мс — быстрый взмах срабатывает раньше порога
+            const ANIM_MS = 220;
+            const EASE = 'cubic-bezier(0.2, 0, 0, 1)';
             const ind = els.edgeBack;
-            let g = null;
-            const anyLayerOpen = () => isDialogMenuOpen() || !els.modeDropdown.classList.contains('hidden')
-                || !els.showModal.classList.contains('hidden') || !els.langModal.classList.contains('hidden')
-                || !els.historyModal.classList.contains('hidden') || isCameraOpen() || isDialogOpen();
-            const hide = () => { ind.classList.add('hidden'); ind.classList.remove('flex'); };
+            let g = null, raf = 0, animating = false;
+
+            const fullLayers = () => [els.cameraModal, els.dialogModal, els.historyModal, els.langModal, els.showModal]
+                .filter(el => el && !el.classList.contains('hidden'));
+            const anyLayerOpen = () => isDialogMenuOpen() || !els.modeDropdown.classList.contains('hidden') || fullLayers().length > 0;
+
+            const styleLayers = (layers, p, side, transition) => {
+                layers.forEach(el => {
+                    el.style.transition = transition || 'none';
+                    el.style.transformOrigin = side === 1 ? '100% 50%' : '0% 50%';
+                    el.style.transform = p ? `translateX(${side * p * 32}px) scale(${1 - p * 0.08})` : '';
+                    el.style.opacity = '';   // окно остаётся непрозрачным, гаснет только на выходе
+                    el.style.borderRadius = p ? `${Math.round(p * 28)}px` : '';
+                    el.style.overflow = p ? 'hidden' : '';
+                });
+            };
+            const clearLayers = (layers) => layers.forEach(el => {
+                el.style.transition = el.style.transform = el.style.opacity = el.style.borderRadius = el.style.overflow = el.style.transformOrigin = '';
+            });
+
+            const showIndicator = (p, side, y) => {
+                ind.classList.remove('hidden'); ind.classList.add('flex');
+                ind.style.transition = 'none';
+                ind.style.top = `${y}px`;
+                ind.style.left = side === 1 ? '0px' : '';
+                ind.style.right = side === -1 ? '0px' : '';
+                // Стрелка выезжает из-за края на 8…40 px и наливается цветом у порога
+                const x = -44 + 52 * Math.min(1, p);
+                ind.style.transform = `translateX(${side * x}px) scaleX(${side})`;
+                ind.style.opacity = String(Math.min(1, 0.3 + p));
+                const ready = p >= 1;
+                ind.classList.toggle('bg-yx-accent', ready);
+                ind.classList.toggle('text-white', ready);
+                ind.classList.toggle('bg-[#E3E3E3]', !ready);
+            };
+            const hideIndicator = (side) => {
+                ind.style.transition = `transform ${ANIM_MS}ms ${EASE}, opacity ${ANIM_MS}ms`;
+                ind.style.transform = `translateX(${side * -44}px) scaleX(${side})`;
+                ind.style.opacity = '0';
+                setTimeout(() => { if (!g) { ind.classList.add('hidden'); ind.classList.remove('flex'); } }, ANIM_MS);
+            };
+
+            const render = () => {
+                raf = 0;
+                if (!g?.active) return;
+                const p = Math.min(1, g.dx / COMMIT);
+                styleLayers(g.layers, p, g.side);
+                showIndicator(p, g.side, g.y);
+            };
+
             document.addEventListener('touchstart', (e) => {
+                if (animating) return;
                 g = null;
                 if (e.touches.length !== 1 || !anyLayerOpen()) return;
-                const tch = e.touches[0];
-                const fromLeft = tch.clientX <= EDGE, fromRight = tch.clientX >= window.innerWidth - EDGE;
+                const t0 = e.touches[0];
+                const fromLeft = t0.clientX > EDGE_SYSTEM && t0.clientX <= EDGE_ZONE;
+                const fromRight = t0.clientX < window.innerWidth - EDGE_SYSTEM && t0.clientX >= window.innerWidth - EDGE_ZONE;
                 if (!fromLeft && !fromRight) return;
-                g = { x: tch.clientX, y: tch.clientY, side: fromLeft ? 1 : -1, active: false, dx: 0 };
+                g = { x: t0.clientX, y: t0.clientY, side: fromLeft ? 1 : -1, active: false, dx: 0, t: e.timeStamp, vx: 0, layers: [] };
             }, { passive: true, capture: true });
+
             document.addEventListener('touchmove', (e) => {
                 if (!g || e.touches.length !== 1) return;
-                const tch = e.touches[0];
-                const dx = (tch.clientX - g.x) * g.side, dy = Math.abs(tch.clientY - g.y);
+                const t1 = e.touches[0];
+                const dx = (t1.clientX - g.x) * g.side, dy = Math.abs(t1.clientY - g.y);
                 if (!g.active) {
-                    if (dy > 24 && dy > dx) { g = null; hide(); return; }   // это прокрутка, а не жест
-                    if (dx < 12) return;
+                    if (dy > 16 && dy > dx * 0.8) { g = null; return; }   // это прокрутка, а не жест
+                    if (dx < 14) return;
                     g.active = true;
-                    ind.classList.remove('hidden'); ind.classList.add('flex');
+                    g.layers = fullLayers();
+                    g.x += 14 * g.side;                    // без скачка: отсчёт с момента, когда жест распознан
+                    setModeDropdown(false);
+                    if (isDialogMenuOpen()) closeDialogMenu();
                 }
-                g.dx = dx;
-                const p = Math.max(0, Math.min(1, dx / TRIGGER));
-                const off = -44 + p * 60;   // выезжает из-за края
-                ind.style.top = `${tch.clientY}px`;
-                ind.style.left = g.side === 1 ? `${off}px` : '';
-                ind.style.right = g.side === -1 ? `${off}px` : '';
-                ind.style.transform = g.side === -1 ? 'scaleX(-1)' : '';
-                ind.style.opacity = String(0.35 + 0.65 * p);
-                ind.classList.toggle('bg-yx-accent', p >= 1);
-                ind.classList.toggle('text-white', p >= 1);
-                ind.classList.toggle('bg-[#E3E3E3]', p < 1);
-                if (e.cancelable) e.preventDefault();   // пока тянем жест, страница не прокручивается
+                const ndx = Math.max(0, (t1.clientX - g.x) * g.side);
+                const dt = Math.max(1, e.timeStamp - g.t);
+                g.vx = 0.7 * g.vx + 0.3 * ((ndx - g.dx) / dt);   // сглаженная скорость для «взмаха»
+                g.dx = ndx; g.t = e.timeStamp; g.y = t1.clientY;
+                if (e.cancelable) e.preventDefault();   // пока тянем жест, страница не прокручивается и не выделяет текст
+                if (!raf) raf = requestAnimationFrame(render);
             }, { passive: false, capture: true });
-            const finish = () => {
-                if (g?.active && g.dx >= TRIGGER) {
-                    // Назад до главного экрана: закрываем слои по одному сверху вниз
-                    for (let i = 0; i < 8 && closeTopLayer(); i++) {}
-                }
+
+            const settle = (commit) => {
+                const cur = g;
                 g = null;
-                hide();
+                if (raf) { cancelAnimationFrame(raf); raf = 0; }
+                if (!cur?.active) return;
+                hideIndicator(cur.side);
+                const layers = cur.layers;
+                animating = true;
+                if (commit) {
+                    // Окно уезжает к противоположному краю и гаснет; закрываем, когда анимация закончилась
+                    layers.forEach(el => {
+                        el.style.transition = `transform ${ANIM_MS}ms ${EASE}, opacity ${ANIM_MS}ms ${EASE}`;
+                        el.style.transform = `translateX(${cur.side * 96}px) scale(0.88)`;
+                        el.style.opacity = '0';
+                    });
+                    setTimeout(() => {
+                        for (let i = 0; i < 8 && closeTopLayer(); i++) {}
+                        clearLayers(layers);
+                        animating = false;
+                    }, ANIM_MS);
+                } else {
+                    styleLayers(layers, 0.0001, cur.side, `transform ${ANIM_MS}ms ${EASE}, opacity ${ANIM_MS}ms ${EASE}, border-radius ${ANIM_MS}ms`);
+                    requestAnimationFrame(() => layers.forEach(el => { el.style.transform = ''; el.style.opacity = ''; el.style.borderRadius = ''; }));
+                    setTimeout(() => { clearLayers(layers); animating = false; }, ANIM_MS);
+                }
             };
-            document.addEventListener('touchend', finish, { capture: true });
-            document.addEventListener('touchcancel', () => { g = null; hide(); }, { capture: true });
+
+            document.addEventListener('touchend', () => {
+                if (!g) return;
+                settle(g.active && (g.dx >= COMMIT || (g.dx >= 40 && g.vx >= FLING)));
+            }, { capture: true });
+            // Касание забрала система (её жест «назад») — наше окно возвращаем на место, ничего не закрываем
+            document.addEventListener('touchcancel', () => settle(false), { capture: true });
+            // Окно Gemini ушло в фон посреди жеста (сработал системный «назад») — тоже отмена
+            document.addEventListener('visibilitychange', () => { if (document.hidden && g) settle(false); });
         }
 
         function setModeDropdown(open) {
