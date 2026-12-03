@@ -21,6 +21,15 @@ final class Prefs {
     static final String SEEN = "seen";
     static final String AUTO_PERMS = "auto_perms";
     static final String ALLOW_LABELS = "allow_labels";
+    /** Текущий запуск — попытка вернуться в уже открытый переводчик (без повторного открытия ссылки) */
+    static final String RESUME = "resume";
+    /** Когда переводчик последний раз точно был на экране и в каком приложении (Gemini или Google) */
+    static final String LAST_OK_AT = "last_ok_at";
+    static final String LAST_PKG = "last_pkg";
+    /** Возвращаться в открытый переводчик, если с прошлого удачного запуска прошло не больше этого */
+    static final long RESUME_WINDOW_MS = 12L * 60 * 60 * 1000;
+    /** Сколько ждать переводчик на экране при возврате, прежде чем открыть чат заново */
+    static final long RESUME_WAIT_MS = 1500;
 
     static final String WARMUP_LABEL = "подготовить микрофон и камеру";
     static final String DEFAULT_ALLOW = "Разрешить, Allow";
@@ -58,8 +67,42 @@ final class Prefs {
     /** Ярлык нажат: следующие 20 секунд служба ищет кнопки */
     static void arm(Context c) {
         long now = System.currentTimeMillis();
-        get(c).edit().putLong(ARMED_AT, now).putLong(ARMED_UNTIL, now + ARM_WINDOW_MS)
+        get(c).edit().putLong(ARMED_AT, now).putLong(ARMED_UNTIL, now + ARM_WINDOW_MS).putBoolean(RESUME, false)
                 .putString(LAST_RESULT, "Запущено, жду кнопки…").putString(SEEN, "").apply();
+    }
+
+    /** Ярлык нажат, а переводчик, вероятно, ещё открыт в фоне: служба проверит это за пару секунд */
+    static void armResume(Context c) {
+        long now = System.currentTimeMillis();
+        get(c).edit().putLong(ARMED_AT, now).putLong(ARMED_UNTIL, now + ARM_WINDOW_MS).putBoolean(RESUME, true)
+                .putString(LAST_RESULT, "Возвращаюсь в открытый переводчик…").putString(SEEN, "").apply();
+    }
+
+    /**
+     * Можно ли просто вернуть Gemini из фона: переводчик недавно был открыт во весь экран.
+     * Возвращает «интент значка» Gemini (как нажатие на его иконку) или null — тогда открываем ссылку заново
+     */
+    static android.content.Intent resumeIntent(Context c) {
+        SharedPreferences p = get(c);
+        if (System.currentTimeMillis() - p.getLong(LAST_OK_AT, 0) > RESUME_WINDOW_MS) return null;
+        // Только отдельное приложение Gemini: значок Google открыл бы поиск, а не чат
+        String pkg = p.getString(LAST_PKG, "");
+        if (!GEMINI_PACKAGES[0].equals(pkg)) return null;
+        android.content.Intent i = c.getPackageManager().getLaunchIntentForPackage(pkg);
+        if (i == null) return null;
+        // Те же флаги, что ставит рабочий стол: существующая задача просто выходит на передний план
+        return i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+    }
+
+    /** Переводчик на экране во весь экран — запомнить для следующего возврата */
+    static void markTranslatorShown(Context c, CharSequence pkg) {
+        get(c).edit().putLong(LAST_OK_AT, System.currentTimeMillis())
+                .putString(LAST_PKG, pkg == null ? "" : pkg.toString()).apply();
+    }
+
+    /** Переводчика на экране нет (закрыли, вышли в чат) — следующий запуск откроет ссылку */
+    static void forgetTranslatorShown(Context c) {
+        get(c).edit().putLong(LAST_OK_AT, 0).apply();
     }
 
     /** Продлить ожидание: после «Развернуть» ещё нужно дождаться окна разрешений */

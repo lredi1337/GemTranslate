@@ -72,6 +72,21 @@ public class LaunchActivity extends Activity {
     }
 
     private void launchNow(String url) {
+        // Переводчик, вероятно, ещё открыт в фоне — просто возвращаем Gemini, как нажатием на его значок:
+        // без перезагрузки чата и без повторных «Разрешить». Служба проверит, что переводчик на экране,
+        // и если нет (Android выгрузил Gemini, открыт другой чат) — сама откроет ссылку обычным путём
+        android.content.Intent resume = Prefs.serviceEnabled(this) ? Prefs.resumeIntent(this) : null;
+        if (resume != null) {
+            Prefs.armResume(this);
+            try {
+                startActivity(resume);
+                finish();
+                overridePendingTransition(0, 0);
+                return;
+            } catch (RuntimeException e) {
+                // не вышло — открываем ссылку как обычно
+            }
+        }
         if (Prefs.serviceEnabled(this)) {
             Prefs.arm(this);
             // Заставка закрывает чат Gemini, пока служба нажимает кнопки, — видна только «загрузка»
