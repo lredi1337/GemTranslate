@@ -86,8 +86,9 @@ public class AutoClickService extends AccessibilityService {
         super.onServiceConnected();
         instance = this;
         // Ярлык не ждал службу и уже открыл Gemini — показываем заставку и начинаем, как только подключились
+        // (при возврате в открытый переводчик заставки нет: он и так на экране)
         if (isArmed()) {
-            showSplash();
+            if (!isResume()) showSplash();
             schedule(150);
         }
     }
@@ -107,7 +108,7 @@ public class AutoClickService extends AccessibilityService {
         handler.removeCallbacks(splashFailsafe);
         handler.postDelayed(splashFailsafe, Prefs.ARM_WINDOW_MS + 30_000); // страховка: не висеть вечно
         if (splash != null) return;
-        if (!isArmed()) return; // запуск уже закончился или отменён
+        if (!isArmed() || isResume()) return; // запуск уже закончился или отменён; при возврате заставка не нужна
         WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         if (wm == null) return;
         float d = getResources().getDisplayMetrics().density;
@@ -337,6 +338,10 @@ public class AutoClickService extends AccessibilityService {
         }, delayMs);
     }
 
+    private boolean isResume() {
+        return Prefs.get(this).getBoolean(Prefs.RESUME, false);
+    }
+
     private boolean isArmed() {
         return System.currentTimeMillis() < Prefs.get(this).getLong(Prefs.ARMED_UNTIL, 0);
     }
@@ -402,6 +407,11 @@ public class AutoClickService extends AccessibilityService {
             return;
         }
 
+        if (p.getBoolean(Prefs.RESUME, false)) {
+            handleResume(now, armedAt, roots);
+            return;
+        }
+
         if (now - lastClickAt < MIN_GAP_AFTER_CLICK_MS) {
             schedule(Math.min(400, MIN_GAP_AFTER_CLICK_MS - (now - lastClickAt) + 50));
             return;
@@ -422,6 +432,7 @@ public class AutoClickService extends AccessibilityService {
         // Переводчик уже развёрнут во весь экран (запуск ярлыка повторно): кнопок нет — сразу к разрешениям
         // (через 1,5 с после запуска — чтобы верхняя панель Canvas, если она есть, успела появиться)
         if (!openClicked && !found.canvasScreen && found.translatorVisible && now - armedAt > 1500) {
+            Prefs.markTranslatorShown(this, roots.get(0).getPackageName());
             expandResult = "Переводчик уже был открыт";
             if (!p.getBoolean(Prefs.AUTO_PERMS, true)) {
                 finish(expandResult, 300);
@@ -466,6 +477,47 @@ public class AutoClickService extends AccessibilityService {
             }
         }
         // События приходят не всегда — проверяем ещё раз, пока не истекло время
+        schedule(400);
+    }
+
+    private long resumeGeminiAt;   // когда при возврате впервые увидели Gemini
+
+    /**
+     * Возврат в открытый переводчик: Gemini вышел из фона — переводчик во весь экран? Тогда всё, ничего не нажимаем.
+     * Нет (Gemini перезапустился, открыт чат или другой экран) — открываем ссылку и запускаем обычным путём
+     */
+    private void handleResume(long now, long armedAt, List<AccessibilityNodeInfo> roots) {
+        if (!roots.isEmpty()) {
+            if (resumeGeminiAt < armedAt) resumeGeminiAt = now;
+            List<String> openLabels = Prefs.labels(this, Prefs.OPEN_LABELS, Prefs.DEFAULT_OPEN);
+            List<String> expandLabels = Prefs.labels(this, Prefs.EXPAND_LABELS, Prefs.DEFAULT_EXPAND);
+            Found found = new Found();
+            for (AccessibilityNodeInfo root : roots) walk(root, 0, openLabels, expandLabels, found);
+            if (found.translatorVisible && !found.canvasScreen) {
+                Prefs.markTranslatorShown(this, roots.get(0).getPackageName());
+                finish("Вернулись в уже открытый переводчик — без перезагрузки за "
+                        + (now - armedAt) / 100 / 10.0 + " с", 0);
+                return;
+            }
+        }
+        boolean geminiButNoTranslator = !roots.isEmpty() && now - resumeGeminiAt > Prefs.RESUME_WAIT_MS;
+        if (geminiButNoTranslator || now - armedAt > Prefs.RESUME_WAIT_MS + 1500) {
+            resumeFallback();
+            return;
+        }
+        schedule(150);
+    }
+
+    /** Переводчика в фоне не оказалось — открываем чат по ссылке, как при обычном запуске (с заставкой и нажатиями) */
+    private void resumeFallback() {
+        Prefs.forgetTranslatorShown(this);
+        String url = Prefs.url(this);
+        Prefs.arm(this);
+        showSplash();
+        if (url.isEmpty() || !LaunchActivity.openChat(this, url)) {
+            cancelLaunch("Не удалось открыть ссылку — проверьте её в настройках");
+            return;
+        }
         schedule(400);
     }
 
@@ -529,6 +581,7 @@ public class AutoClickService extends AccessibilityService {
         }
         String allowed = allowTaps > 0 ? "; доступ к микрофону и камере разрешён"
                 + (splashLiftedForAllow ? " (заставку пришлось убрать на время нажатия)" : "") : null;
+        if (warm != null) Prefs.markTranslatorShown(this, roots.isEmpty() ? null : roots.get(0).getPackageName());
         switch (state) {
             case WARM_READY:
                 finish(expandResult + (allowed != null ? allowed : "; доступ к микрофону и камере уже есть"),
