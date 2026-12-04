@@ -657,8 +657,10 @@ public class AutoClickService extends AccessibilityService {
                 askingSince = 0;
         }
 
-        // Окно только что закрылось: дать переводчику перезагрузиться (или появиться второму окну)
-        if (allowTaps > 0 && now - lastDialogAt < 1500) {
+        // Окно только что закрылось: дать переводчику перезагрузиться (или появиться второму окну).
+        // Переводчик уже перезагрузился и ждёт касания (подпись снова «Подготовить…») — касаемся сразу
+        boolean reloadedAndReady = warm != null && Prefs.WARMUP_LABEL.equals(state);
+        if (allowTaps > 0 && now - lastDialogAt < 1500 && !reloadedAndReady) {
             schedule(POLL_MS);
             return;
         }
@@ -667,7 +669,8 @@ public class AutoClickService extends AccessibilityService {
         // касание не дошло (Canvas ещё разворачивался): повторяем сразу, а не через 3 с
         // Не больше двух быстрых повторов: старый переводчик подпись не меняет вовсе — дальше обычный порядок
         boolean tapIgnored = warm != null && warmupAt > 0 && warmTapsSinceAllow < 3 && Prefs.WARMUP_LABEL.equals(state);
-        boolean dueTap = warmupAt == 0 || now - warmupAt > (tapIgnored ? WARM_RETAP_IGNORED_MS : WARM_RETAP_MS);
+        boolean dueTap = warmupAt == 0 || now - warmupAt > (tapIgnored ? WARM_RETAP_IGNORED_MS : WARM_RETAP_MS)
+                || (reloadedAndReady && allowTaps > 0 && warmTapsSinceAllow == 0); // первое касание после «Разрешить»
         if (warm != null) {
             // Касались полоски, окна нет, а переводчик молчит — старая версия Canvas: доступ, похоже, есть.
             // После «Разрешить» — одно проверочное касание, до него — два
