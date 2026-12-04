@@ -798,9 +798,9 @@
          * чтобы обычные паузы между словами не отправляли недописанные куски (лишние запросы и мигание).
          */
         function typingDebounceMs(text) {
-            if (/[.!?…。！？]\s*$/.test(text)) return 350;
-            if (/[\s,;:]$/.test(text)) return 900;
-            return 1200;
+            if (/[.!?…。！？]\s*$/.test(text)) return 200;
+            if (/[\s,;:]$/.test(text)) return 400;
+            return 700;
         }
         const HISTORY_LIMIT = 50;           // обычных записей; избранное хранится без ограничения
         const STRIP_LIMIT = 15;             // недавних переводов под пустым полем
@@ -2902,8 +2902,8 @@ ${sourceRule}
                         type: "OBJECT",
                         properties,
                         required: suggest ? ["translation", "detectedLanguage", "suggestion"] : ["translation", "detectedLanguage"],
-                        // Перевод — первым: при потоковой выдаче он появляется на экране раньше
-                        propertyOrdering: suggest ? ["detectedLanguage", "translation", "suggestion"] : ["detectedLanguage", "translation"]
+                        // Перевод — первым: при потоковой выдаче он появляется на экране, не дожидаясь названия языка
+                        propertyOrdering: suggest ? ["translation", "detectedLanguage", "suggestion"] : ["translation", "detectedLanguage"]
                     }
                 }
             };
@@ -3617,8 +3617,26 @@ ${sourceRule}
             }
         }
 
+        /*
+         * Сжатая запись: рядом с «сырым» звуком (он нужен для проверки тишины и как запасной WAV) пишем Opus
+         * через MediaRecorder — файл в 10–15 раз меньше, на слабой связи фраза уходит на секунды быстрее.
+         * Gemini официально перечисляет OGG, а Chrome на Android пишет Opus только в WebM: если Gemini такой файл
+         * не примет, сжатие выключается насовсем и та же фраза сразу уходит WAV-файлом (см. transcribeAudio)
+         */
+        const COMPRESSED_OFF_KEY = 'yx_ai_translator_opus_off';
+        const COMPRESSED_TYPES = ['audio/ogg;codecs=opus', 'audio/webm;codecs=opus', 'audio/mp4'];
+        function compressedAudioType() {
+            try { if (localStorage.getItem(COMPRESSED_OFF_KEY) === '1') return ''; } catch {}
+            if (typeof MediaRecorder === 'undefined' || !MediaRecorder.isTypeSupported) return '';
+            return COMPRESSED_TYPES.find(type => { try { return MediaRecorder.isTypeSupported(type); } catch { return false; } }) || '';
+        }
+        function disableCompressedAudio() {
+            try { localStorage.setItem(COMPRESSED_OFF_KEY, '1'); } catch {}
+        }
+
         function createAudioRecorder({ onLevel, onMaxDuration, onLive, onStall }) {
             let active = false;
+            let mediaRec = null, mediaChunks = [];
             let ctx = null, stream = null, source = null, node = null;
             let chunks = [], length = 0, peak = 0, startedAt = 0, maxTimer = null;
             let gotAudio = false, stallTimer = null;
@@ -3709,6 +3727,18 @@ ${sourceRule}
                     };
                     source.connect(node);
                     node.connect(ctx.destination); // без этого браузер не прокачивает звук через обработчик (выход — тишина)
+                    // Параллельно — сжатая запись того же микрофона (если браузер умеет)
+                    mediaRec = null; mediaChunks = [];
+                    const compressedType = compressedAudioType();
+                    if (compressedType) {
+                        try {
+                            const rec = new MediaRecorder(stream, { mimeType: compressedType, audioBitsPerSecond: 24000 });
+                            const own = mediaChunks; // куски этой записи (stop() может уже завести новый массив)
+                            rec.ondataavailable = (e) => { if (e.data?.size) own.push(e.data); };
+                            rec.start();
+                            mediaRec = rec;
+                        } catch { mediaRec = null; }
+                    }
                     startedAt = Date.now();
                     maxTimer = setTimeout(() => onMaxDuration?.(), MAX_RECORD_MS);
                     // Звук не пошёл: ещё раз будим тракт, а если и это не помогло — честно сообщаем
@@ -3719,7 +3749,10 @@ ${sourceRule}
                     }, MIC_STALL_MS);
                     return { ok: true };
                 },
-                /** Остановить и получить запись: WAV 16 кГц моно в base64, либо { silent: true } */
+                /**
+                 * Остановить и получить запись: { base64, mimeType } — сжатая (Opus) или WAV 16 кГц моно,
+                 * либо { silent: true }. У сжатой есть запасной WAV: audio.toWav() (не сохраняется в JSON)
+                 */
                 async stop() {
                     if (!active) return null;
                     active = false;
@@ -3727,15 +3760,42 @@ ${sourceRule}
                     const captured = chunks, total = length, maxPeak = peak;
                     const durationMs = startedAt ? Date.now() - startedAt : 0;
                     chunks = []; length = 0;
+                    // Сжатую запись останавливаем до того, как отпустим микрофон, и ждём её последний кусок
+                    const rec = mediaRec, recChunks = mediaChunks;
+                    mediaRec = null; mediaChunks = [];
+                    const recDone = rec && rec.state !== 'inactive' ? new Promise(resolve => {
+                        rec.onstop = resolve;
+                        rec.onerror = resolve;
+                        setTimeout(resolve, 1500);
+                        try { rec.stop(); } catch { resolve(); }
+                    }) : null;
                     cleanup();
                     if (!total || maxPeak < 0.015) return { silent: true, durationMs };
                     const { samples, rate: outRate } = downsample(captured, total, rate, RECORD_SAMPLE_RATE);
-                    return { silent: false, durationMs, base64: await blobToBase64(encodeWav16(samples, outRate)) };
+                    let wavCache = null;
+                    const toWav = async () => (wavCache ||= await blobToBase64(encodeWav16(samples, outRate)));
+                    if (recDone) {
+                        await recDone;
+                        const blob = new Blob(recChunks, { type: rec.mimeType || 'audio/webm' });
+                        // Пустая или подозрительно маленькая сжатая запись — отправляем WAV
+                        if (blob.size > 1000 || (blob.size > 200 && durationMs < 1500)) {
+                            const audio = {
+                                silent: false, durationMs,
+                                base64: await blobToBase64(blob),
+                                mimeType: (rec.mimeType || 'audio/webm').split(';')[0]
+                            };
+                            Object.defineProperty(audio, 'toWav', { value: toWav, enumerable: false });
+                            return audio;
+                        }
+                    }
+                    return { silent: false, durationMs, base64: await toWav(), mimeType: 'audio/wav' };
                 },
                 /** Выбросить запись */
                 cancel() {
                     active = false;
                     chunks = []; length = 0;
+                    if (mediaRec && mediaRec.state !== 'inactive') { try { mediaRec.stop(); } catch {} }
+                    mediaRec = null; mediaChunks = [];
                     cleanup();
                 }
             };
@@ -3806,7 +3866,24 @@ ${sourceRule}
          * transcript, потом перевод), onTranslation(text) — перевод по мере генерации. Так сказанное видно сразу,
          * а ждать приходится только перевод
          */
-        async function transcribeAudio(base64, { sourceLang, targetLang, mode, translate, signal, suggest = false, onTranscript, onTranslation }) {
+        /**
+         * Расшифровать запись (и перевести). audio — { base64, mimeType } из записи.
+         * Сжатую запись Gemini может не принять — тогда сжатие выключается насовсем, а эта же фраза уходит WAV-файлом
+         */
+        async function transcribeAudio(audio, opts) {
+            const mimeType = audio.mimeType || 'audio/wav';
+            try {
+                return await transcribeAudioData(audio.base64, mimeType, opts);
+            } catch (err) {
+                const rejected = mimeType !== 'audio/wav' && typeof audio.toWav === 'function'
+                    && err instanceof HttpError && (err.status === 400 || err.status === 415);
+                if (!rejected) throw err;
+                disableCompressedAudio();
+                return transcribeAudioData(await audio.toWav(), 'audio/wav', opts);
+            }
+        }
+
+        async function transcribeAudioData(base64, mimeType, { sourceLang, targetLang, mode, translate, signal, suggest = false, onTranscript, onTranslation }) {
             const payload = buildTextPayload('', sourceLang, targetLang, mode, { suggest });
             const langHint = sourceLang === 'auto'
                 ? 'Язык речи определи сам: это может быть любой язык мира.'
@@ -3827,14 +3904,15 @@ ${langHint}
             payload.contents = [{
                 role: 'user',
                 parts: [
-                    { inlineData: { mimeType: 'audio/wav', data: base64 } },
+                    { inlineData: { mimeType, data: base64 } },
                     { text: MEDIA_MARK_AUDIO }
                 ]
             }];
             const schema = payload.generationConfig.responseSchema;
             schema.properties.transcript = { type: 'STRING', description: 'Дословная расшифровка речи на языке оригинала' };
             schema.required = ['transcript', ...schema.required];
-            schema.propertyOrdering = ['transcript', 'detectedLanguage', 'translation', ...(suggest ? ['suggestion'] : [])];
+            // Перевод сразу за расшифровкой: на экран он идёт, не дожидаясь названия языка
+            schema.propertyOrdering = ['transcript', 'translation', 'detectedLanguage', ...(suggest ? ['suggestion'] : [])];
 
             let json = null;
             // 1) Потоковый режим: расшифровка показывается, как только модель её выдала, перевод — следом
@@ -4127,7 +4205,7 @@ ${langHint}
                 // Если в поле уже был текст — только расшифровка, а перевод потом целиком.
                 // Расшифровка появляется в поле сразу, как готова, — дальше ждём только перевод
                 let shownTranscript = false;
-                const data = await transcribeAudio(audio.base64, {
+                const data = await transcribeAudio(audio, {
                     sourceLang, targetLang, mode, translate: !base, signal, suggest: true,
                     onTranscript: (text, complete) => {
                         if (!textReq.isCurrent(id) || !text) return;
@@ -6128,7 +6206,7 @@ ${langHint}
             if (baseText) {
                 // К набранному тексту дописываем сказанное и переводим целиком
                 try {
-                    const data = await transcribeAudio(audio.base64, { sourceLang: from, targetLang: to, mode, translate: false, signal });
+                    const data = await transcribeAudio(audio, { sourceLang: from, targetLang: to, mode, translate: false, signal });
                     sendDialogMessage(side, joinSpeech(baseText, data.transcript));
                 } catch (err) {
                     if (isAbort(err)) return;
@@ -6160,7 +6238,7 @@ ${langHint}
             renderDialog();
 
             try {
-                const data = await transcribeAudio(audio.base64, { sourceLang: from, targetLang: to, mode, translate: true, signal });
+                const data = await transcribeAudio(audio, { sourceLang: from, targetLang: to, mode, translate: true, signal });
                 if (!data.transcript) {
                     state.dialog.log = state.dialog.log.filter(m => m !== msg);
                     if (!signal?.aborted) showToast(t('rec.notRecognized'), 'info');
