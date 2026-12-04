@@ -64,6 +64,8 @@ public class AutoClickService extends AccessibilityService {
     private boolean warmWasVisible;   // скрытая полоска переводчика была на экране при прошлой проверке
     private boolean dialogWasVisible; // окно «Требуется разрешение» было на экране при прошлой проверке
     private String lastWarmState = "";
+    /** Запуск (ARMED_AT), в котором заставку уже убрали до конца проверки — больше её не показываем */
+    private long revealedFor;
 
     /** Отметить шаг: «название 2,7» — секунды от нажатия на иконку */
     private void step(String what) {
@@ -123,6 +125,8 @@ public class AutoClickService extends AccessibilityService {
         handler.postDelayed(splashFailsafe, Prefs.ARM_WINDOW_MS + 30_000); // страховка: не висеть вечно
         if (splash != null) return;
         if (!isArmed() || isResume()) return; // запуск уже закончился или отменён; при возврате заставка не нужна
+        // Переводчик уже показан, а проверка микрофона идёт в фоне — заставку не возвращаем
+        if (revealedFor != 0 && revealedFor == Prefs.get(this).getLong(Prefs.ARMED_AT, 0)) return;
         WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         if (wm == null) return;
         float d = getResources().getDisplayMetrics().density;
@@ -663,6 +667,16 @@ public class AutoClickService extends AccessibilityService {
         // Окно только что закрылось: дать переводчику перезагрузиться (или появиться второму окну).
         // Переводчик уже перезагрузился и ждёт касания (подпись снова «Подготовить…») — касаемся сразу
         boolean reloadedAndReady = warm != null && Prefs.WARMUP_LABEL.equals(state);
+        // «Разрешить» нажато, переводчик перезагрузился и готов: показываем его сразу, а проверка микрофона
+        // идёт уже в фоне. Если Gemini вдруг не сохранил разрешение, окно появится и служба нажмёт его сама
+        if (reloadedAndReady && allowTaps > 0 && now - lastDialogAt < 5000) {
+            long armedAt = Prefs.get(this).getLong(Prefs.ARMED_AT, 0);
+            if (revealedFor != armedAt) {
+                revealedFor = armedAt;
+                step("переводчик показан");
+                hideSplash(0);
+            }
+        }
         if (allowTaps > 0 && now - lastDialogAt < 1500 && !reloadedAndReady) {
             schedule(POLL_MS);
             return;
