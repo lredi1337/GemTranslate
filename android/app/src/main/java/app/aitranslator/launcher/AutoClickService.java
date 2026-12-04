@@ -58,6 +58,20 @@ public class AutoClickService extends AccessibilityService {
     private long lastClickAt;
     private final Set<String> seen = new LinkedHashSet<>();
 
+    /* ---------- Хронология запуска: по ней видно, какой шаг занимает время ---------- */
+    private final List<String> steps = new ArrayList<>();
+    private long stepsArmedAt;
+    private boolean warmWasVisible;   // скрытая полоска переводчика была на экране при прошлой проверке
+    private boolean dialogWasVisible; // окно «Требуется разрешение» было на экране при прошлой проверке
+    private String lastWarmState = "";
+
+    /** Отметить шаг: «название 2,7» — секунды от нажатия на иконку */
+    private void step(String what) {
+        if (steps.size() >= 24 || stepsArmedAt <= 0) return;
+        long ms = System.currentTimeMillis() - stepsArmedAt;
+        steps.add(what + " " + (ms / 100 / 10.0));
+    }
+
     private final Runnable scan = () -> {
         scanPosted = false;
         scanNow();
@@ -325,6 +339,7 @@ public class AutoClickService extends AccessibilityService {
         if (armedAt > 0 && !isResume()) {
             long total = System.currentTimeMillis() - armedAt + hideDelayMs;
             result = result + ". Весь запуск — " + total / 100 / 10.0 + " с";
+            if (!steps.isEmpty()) result = result + "\n\nШаги (секунды от нажатия на иконку): " + String.join(" · ", steps);
         }
         Prefs.disarm(this, result);
         session = 0;
@@ -399,11 +414,17 @@ public class AutoClickService extends AccessibilityService {
             warmupMethod = "";
             lastClickAt = 0;
             seen.clear();
+            steps.clear();
+            stepsArmedAt = armedAt;
+            warmWasVisible = false;
+            dialogWasVisible = false;
+            lastWarmState = "";
         }
         // Пользователь ушёл из Gemini (домой, в другое приложение, «назад» до выхода) — запуск прерываем,
         // иначе заставка висела бы поверх всего телефона до конца ожидания
         List<AccessibilityNodeInfo> roots = roots();
         if (!roots.isEmpty()) {
+            if (!geminiSeen) step("Gemini");
             geminiSeen = true;
             lastGeminiAt = now;
         } else if (geminiSeen && now - lastGeminiAt > 1500) {
@@ -460,6 +481,7 @@ public class AutoClickService extends AccessibilityService {
         }
         if (found.expand != null && mayExpand) {
             if (click(found.expand)) {
+                step("«Развернуть»");
                 String expLabel = labelOf(found.expand);
                 if (expLabel.isEmpty()) expLabel = "значок справа вверху";
                 expandResult = (openClicked ? "Нажато «" + openedLabel + "», затем «" : "Нажато «") + expLabel
@@ -477,6 +499,7 @@ public class AutoClickService extends AccessibilityService {
             }
         } else if (found.open != null && !openClicked) {
             if (click(found.open)) {
+                step("«Открыть»");
                 openClicked = true;
                 openedLabel = labelOf(found.open);
                 lastClickAt = now;
@@ -553,6 +576,8 @@ public class AutoClickService extends AccessibilityService {
         Found f = new Found();
         for (AccessibilityNodeInfo r : roots) collectDialog(r, 0, allow, f);
         boolean dialog = f.permissionText && f.allow != null;
+        if (dialog != dialogWasVisible) step(dialog ? "окно разрешения" : "окно закрылось");
+        dialogWasVisible = dialog;
 
         if (dialog) {
             lastDialogAt = now;
@@ -560,6 +585,7 @@ public class AutoClickService extends AccessibilityService {
             if (allowTaps < 6 && now - lastAllowTapAt > 1200) {
                 // Окно разрешений может не принимать касания, пока поверх что-то нарисовано (защита Android).
                 // Первое касание — сквозь заставку; не сработало — убираем её на мгновение, нажимаем и возвращаем
+                step(allowTaps == 0 ? "«Разрешить»" : "«Разрешить» ещё раз");
                 if (allowTaps >= 1 && splash != null) {
                     splashLiftedForAllow = true;
                     removeSplashNow();
@@ -592,6 +618,18 @@ public class AutoClickService extends AccessibilityService {
         String allowed = allowTaps > 0 ? "; доступ к микрофону и камере разрешён"
                 + (splashLiftedForAllow ? " (заставку пришлось убрать на время нажатия)" : "") : null;
         if (warm != null) Prefs.markTranslatorShown(this, roots.isEmpty() ? null : roots.get(0).getPackageName());
+        boolean warmVisible = warm != null;
+        if (warmVisible != warmWasVisible) {
+            // Пропал и появился снова — переводчик перезагрузился (Canvas так делает после выдачи доступа)
+            step(warmVisible ? (stepsHas("переводчик пропал") ? "переводчик снова" : "переводчик загрузился") : "переводчик пропал");
+        }
+        warmWasVisible = warmVisible;
+        if (warmVisible && !state.equals(lastWarmState)) {
+            if (WARM_ASKING.equals(state)) step("запрос доступа");
+            else if (WARM_READY.equals(state)) step("доступ есть");
+            else if (WARM_DENIED.equals(state) || WARM_FAILED.equals(state)) step("отказ");
+            lastWarmState = state;
+        }
         switch (state) {
             case WARM_READY:
                 // Переводчик сам подтвердил доступ — он уже живой и нарисован. После «Разрешить» чуть ждём,
@@ -640,6 +678,7 @@ public class AutoClickService extends AccessibilityService {
                 return;
             }
             if (dueTap && tapWarmupStrip(warm, roots)) {
+                step("касание полоски");
                 warmupAt = now;
                 warmTaps++;
                 warmTapsSinceAllow++;
@@ -653,6 +692,7 @@ public class AutoClickService extends AccessibilityService {
                 return;
             }
             if (dueTap && tapWarmupStrip(null, roots)) {
+                step("касание у края");
                 warmupAt = now;
                 warmTaps++;
                 warmTapsSinceAllow++;
@@ -660,6 +700,11 @@ public class AutoClickService extends AccessibilityService {
             }
         }
         schedule(POLL_MS);
+    }
+
+    private boolean stepsHas(String prefix) {
+        for (String st : steps) if (st.startsWith(prefix)) return true;
+        return false;
     }
 
     /** Касание «пальцем» по центру узла */
