@@ -10,7 +10,9 @@
     <!-- Шрифт Google Sans, как у Google Переводчика; если не загрузится — Roboto/системный, ничего не ломается -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400..700&display=swap" rel="stylesheet">
+    <!-- Шрифт грузится, не задерживая запуск: страница работает сразу (системным шрифтом), Google Sans подменяет его,
+         как только скачается. Раньше переводчик ждал этот файл из интернета, прежде чем ожить -->
+    <link id="font-css" href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400..700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
     <style>
         /* Строгий запрет вертикального скролла страницы и адаптация под клавиатуру */
         html, body {
@@ -202,8 +204,10 @@
          чтобы Gemini один раз спросил доступ к микрофону и камере. Только запрос доступа — без записи.
          Прозрачная полоска 3 px у левого края: служба может коснуться её «пальцем»; у края экрана касания
          перехватывает жест «назад», так что случайно её не нажать -->
-    <button id="perm-warmup" type="button" tabindex="-1" aria-label="Подготовить микрофон и камеру"
-        style="position:fixed;left:0;top:30%;width:3px;height:40%;padding:0;margin:0;border:0;opacity:0;z-index:70;background:transparent;overflow:hidden;color:transparent;font-size:1px">Подготовить микрофон и камеру</button>
+    <!-- Подпись появляется, только когда переводчик готов принять касание (см. warmUpPermissions) —
+         ярлык ищет кнопку по подписи и не касается её впустую, пока страница ещё запускается -->
+    <button id="perm-warmup" type="button" tabindex="-1"
+        style="position:fixed;left:0;top:30%;width:3px;height:40%;padding:0;margin:0;border:0;opacity:0;z-index:70;background:transparent;overflow:hidden;color:transparent;font-size:1px"></button>
 
     <div id="toast" role="status" aria-live="polite" class="fixed top-20 left-1/2 -translate-x-1/2 z-[60] transform -translate-y-6 opacity-0 transition-all duration-200 pointer-events-none flex items-center gap-2 bg-[#2B2D31] border border-[#3A3D42] text-white px-3.5 py-2 rounded-full shadow-2xl text-xs font-medium whitespace-nowrap max-w-[92vw]">
         <span id="toast-icon" class="w-2 h-2 rounded-full bg-blue-400 inline-block shrink-0"></span>
@@ -784,6 +788,8 @@
     </div>
 
     <script>
+        // Шрифт: если onload у ссылки не сработал (запрещён в окне Canvas) — включаем его здесь
+        try { const f = document.getElementById('font-css'); if (f && f.media !== 'all') f.addEventListener('load', () => { f.media = 'all'; }); if (f?.sheet) f.media = 'all'; } catch {}
         'use strict';
 
         /* =========================================================
@@ -3643,6 +3649,17 @@ ${sourceRule}
                 reject(Object.assign(new Error('timeout'), { name: 'PermissionTimeout' }));
             }, 20000))]);
             let result = 'Микрофон недоступен';
+            // Доступ уже выдан (переводчик перезагрузился после «Разрешить») — браузер так и говорит:
+            // подтверждаем сразу, не включая камеру и микрофон впустую (это занимает около секунды)
+            try {
+                const q = (name) => navigator.permissions?.query({ name }).then(r => r.state).catch(() => '');
+                const [mic, cam] = await Promise.all([q('microphone'), q('camera')]);
+                if (mic === 'granted' && cam === 'granted') {
+                    setWarmUpLabel('Микрофон и камера готовы');
+                    warmUpBusy = false;
+                    return;
+                }
+            } catch {}
             try {
                 const s = await withTimeout(navigator.mediaDevices.getUserMedia({ audio: MIC_CONSTRAINTS, video: { facingMode: { ideal: 'environment' } } }));
                 s.getTracks().forEach(t => t.stop());
@@ -3665,6 +3682,7 @@ ${sourceRule}
             warmUpBusy = false;
         }
         document.getElementById('perm-warmup')?.addEventListener('click', warmUpPermissions);
+        setWarmUpLabel('Подготовить микрофон и камеру'); // теперь касание сработает — показываем кнопку ярлыку
         // Подпись кнопки — для ярлыка-приложения на русском телефоне; остальным она не нужна и не должна звучать
         // в программах чтения экрана (ярлык и так найдёт полоску по месту)
         if (UI_BASE !== 'ru') {
