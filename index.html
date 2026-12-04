@@ -575,13 +575,16 @@
                                 <button type="button" role="radio" data-model="gemini-4-hydrogen" class="model-option h-9 rounded-full text-[13.5px] font-medium text-[#C4C7CF] transition-colors active:scale-[0.97]">4 Hydrogen</button>
                             </div>
                             <div id="model-note" class="hidden px-2 pt-2 text-[11.5px] leading-4 text-[#80868B]"></div>
-                            <!-- Чем озвучивать перевод: голос Gemini (живой, но 1–3 с ожидания) или голос телефона (сразу) -->
+                            <!-- Чем озвучивать перевод: голос Gemini (живой, но 1–3 с ожидания) или голос телефона (сразу).
+                                 Показывается, только если у телефона в этом окне есть голоса (в окне Gemini их обычно нет) -->
+                            <div id="tts-section" class="hidden">
                             <div id="tts-label" class="px-2 pt-3 pb-2 text-[12.5px] leading-4 text-[#9AA0A6]" data-i18n="tts.label">Озвучка</div>
                             <div role="radiogroup" aria-labelledby="tts-label" class="grid grid-cols-2 gap-1 p-1 rounded-full bg-[#1B1C20]">
                                 <button type="button" role="radio" data-tts="gemini" class="tts-option h-9 rounded-full text-[13.5px] font-medium text-[#C4C7CF] transition-colors active:scale-[0.97]">Gemini</button>
                                 <button type="button" role="radio" data-tts="phone" class="tts-option h-9 rounded-full text-[13.5px] font-medium text-[#C4C7CF] transition-colors active:scale-[0.97]" data-i18n="tts.phone">Телефон</button>
                             </div>
                             <div id="tts-note" class="px-2 pt-2 text-[11.5px] leading-4 text-[#80868B]"></div>
+                            </div>
                         </div>
                     </div>
                     </div>
@@ -1381,7 +1384,6 @@
                 'tts.label': 'Озвучка', 'tts.phone': 'Телефон',
                 'tts.noteGemini': 'Живой голос, но до звука 1–3 с',
                 'tts.notePhone': 'Звучит сразу, голос попроще. Если для языка нет голоса — озвучит Gemini',
-                'tts.phoneNone': 'В этом окне голоса телефона нет — озвучивает Gemini',
                 'dialog.aria': 'Режим диалога', 'dialog.close': 'Закрыть диалог', 'dialog.essence': 'Суть',
                 'dialog.essenceTitle': 'Передавать суть: смысл и посыл важнее дословности',
                 'dialog.essenceOn': 'Диалог: передаю смысл, а не слова', 'dialog.essenceOff': 'Диалог: обычный перевод',
@@ -1457,7 +1459,6 @@
                 'tts.label': 'Speech', 'tts.phone': 'Phone',
                 'tts.noteGemini': 'Natural voice, but 1–3 s before it starts',
                 'tts.notePhone': 'Starts instantly, simpler voice. Falls back to Gemini if a language has no voice',
-                'tts.phoneNone': 'No phone voices in this window — Gemini speaks instead',
                 'dialog.aria': 'Conversation mode', 'dialog.close': 'Close conversation', 'dialog.essence': 'Gist',
                 'dialog.essenceTitle': 'Convey the gist: meaning and intent over exact wording',
                 'dialog.essenceOn': 'Conversation: conveying meaning, not words', 'dialog.essenceOff': 'Conversation: regular translation',
@@ -1815,7 +1816,7 @@
          * Потоковый запрос (SSE): onText получает накопленный текст по мере генерации.
          * Таймаут считается от последнего полученного фрагмента, а не от начала.
          */
-        async function streamGeminiModel(model, payload, { signal, onText, firstChunkTimeoutMs = STREAM_IDLE_TIMEOUT_MS } = {}) {
+        async function streamGeminiModel(model, payload, { signal, onText, onParts, firstChunkTimeoutMs = STREAM_IDLE_TIMEOUT_MS } = {}) {
             const url = `${API_BASE}/${model}:streamGenerateContent?alt=sse&key=${apiKey}`;
             const body = state.thinkingSupported ? payload : stripThinking(payload);
             const ctrl = new AbortController();
@@ -1862,6 +1863,7 @@
                     try { obj = JSON.parse(data); } catch { return; }
                     if (obj.error) throw new HttpError(obj.error.code || 500, obj.error.message);
                     const parts = obj?.candidates?.[0]?.content?.parts || [];
+                    if (onParts && parts.length) onParts(parts); // озвучка: звук приходит кусками, а не текстом
                     const chunk = parts.filter(p => typeof p.text === 'string' && !p.thought).map(p => p.text).join('');
                     if (chunk) {
                         full += chunk;
@@ -1883,7 +1885,7 @@
                 buffer += decoder.decode();
                 if (buffer) handleLine(buffer);
 
-                if (!full.trim()) throw new Error('empty-stream');
+                if (!full.trim() && !onParts) throw new Error('empty-stream');
                 return full;
             } catch (err) {
                 if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
@@ -4471,6 +4473,7 @@ ${langHint}
         /** Полная остановка: отменяет и загрузку TTS, и воспроизведение */
         function stopSpeaking() {
             ttsReq.cancel();
+            stopStreamedSpeech();
             if (currentAudioEl) {
                 currentAudioEl.onended = null;
                 currentAudioEl.onerror = null;
@@ -4491,6 +4494,25 @@ ${langHint}
                 currentAudioEl = audio;
                 audio.play().catch(reject);
             });
+        }
+
+        /**
+         * Куски для озвучки: первое предложение — отдельно. Gemini создаёт звук тем дольше, чем длиннее текст,
+         * поэтому короткий первый кусок начинает звучать раньше, а остальное готовится, пока он играет
+         */
+        function speechChunks(text) {
+            const trimmed = text.trim();
+            const m = /[.!?…。！？]+["»”')\]]*(\s+|$)/.exec(trimmed);
+            if (m) {
+                const cut = m.index + m[0].length;
+                const first = trimmed.slice(0, cut).trim();
+                const rest = trimmed.slice(cut).trim();
+                // Первое предложение не крошечное («Да.») и после него ещё есть что сказать
+                if (first.length >= 12 && first.length <= MAX_TTS_CHARS && rest.length >= 20) {
+                    return [first, ...splitForSpeech(rest)];
+                }
+            }
+            return splitForSpeech(trimmed);
         }
 
         /** Длинный текст — на куски до MAX_TTS_CHARS по границам предложений: озвучиваем всё, а не только начало */
@@ -4539,13 +4561,14 @@ ${langHint}
                 btn.classList.toggle('text-[#A8C7FA]', on);
                 btn.classList.toggle('text-[#C4C7CF]', !on);
             });
+            // Голосов телефона нет — выбирать не из чего: переключатель не показываем, озвучивает Gemini
+            document.getElementById('tts-section')?.classList.toggle('hidden', !browserVoices().length);
             const note = document.getElementById('tts-note');
             if (!note) return;
-            const phoneMissing = engine === 'phone' && (!hasBrowserTts() || (window.__ttsVoicesChecked && !browserVoices().length));
-            note.textContent = engine === 'gemini' ? t('tts.noteGemini') : phoneMissing ? t('tts.phoneNone') : t('tts.notePhone');
+            note.textContent = engine === 'gemini' ? t('tts.noteGemini') : t('tts.notePhone');
         }
-        // Список голосов бывает пустым первые мгновения: «голосов нет» говорим только спустя пару секунд
-        setTimeout(() => { window.__ttsVoicesChecked = true; try { syncTtsUi(); } catch {} }, 2500);
+        // Список голосов бывает пустым первые мгновения — перепроверяем чуть позже
+        setTimeout(() => { try { syncTtsUi(); } catch {} }, 2500);
 
         function chooseTtsEngine(engine) {
             storage.set(STORAGE_KEYS.ttsEngine, engine === 'phone' ? 'phone' : 'gemini');
@@ -4560,8 +4583,7 @@ ${langHint}
             if (!hasBrowserTts()) return false;
             const voices = browserVoices();
             const voice = phoneVoiceFor(lang);
-            if (voices.length && !voice) return false;     // голоса загружены, но этого языка нет
-            if (!voices.length && window.__ttsVoicesChecked) return false; // голосов нет вовсе
+            if (!voices.length || !voice) return false;    // голосов нет вовсе или нет для этого языка
             const utterance = new SpeechSynthesisUtterance(text);
             if (voice) utterance.voice = voice;
             utterance.lang = voice?.lang || findLanguageObj(lang)?.bcp47 || 'en-US';
@@ -4604,6 +4626,93 @@ ${langHint}
             speakText(state.lastTranslation, state.targetLang, { fromMain: true });
         }
 
+        /*
+         * Потоковая озвучка Gemini: звук приходит кусками и начинает играть с первого, не дожидаясь всего файла.
+         * Если модель озвучки так не умеет (или звук не пошёл), больше не пробуем в этом сеансе — обычный способ
+         */
+        let ttsStreamOk = true;
+        let streamedSources = [];
+        function stopStreamedSpeech() {
+            const list = streamedSources;
+            streamedSources = [];
+            list.forEach(src => { try { src.onended = null; src.stop(); } catch {} });
+        }
+
+        /**
+         * Озвучить кусок потоком. Возвращает адрес WAV всего куска (для кэша) после того, как он доиграл.
+         * Ошибка с noAudio=true — звук не начался (можно спокойно озвучить обычным способом)
+         */
+        async function streamSpeechChunk(payload, signal, isCurrent) {
+            const ctx = getAudioCtx();
+            if (!ctx) throw Object.assign(new Error('no audio context'), { noAudio: true, ctxIssue: true });
+            if (ctx.state !== 'running') {
+                await Promise.race([ctx.resume().catch(() => {}), new Promise(r => setTimeout(r, 300))]);
+                if (ctx.state !== 'running') throw Object.assign(new Error('audio context suspended'), { noAudio: true, ctxIssue: true });
+            }
+            const pcm = [];
+            let rate = 24000, playHead = 0, started = false, lastSource = null;
+            const playBytes = (bytes) => {
+                const samples = Math.floor(bytes.length / 2);
+                if (!samples || !isCurrent()) return;
+                const view = new DataView(bytes.buffer, bytes.byteOffset, samples * 2);
+                const buf = ctx.createBuffer(1, samples, rate);
+                const ch = buf.getChannelData(0);
+                for (let i = 0; i < samples; i++) ch[i] = view.getInt16(i * 2, true) / 32768;
+                const src = ctx.createBufferSource();
+                src.buffer = buf;
+                src.connect(ctx.destination);
+                const at = Math.max(ctx.currentTime + 0.04, playHead);
+                src.start(at);
+                playHead = at + buf.duration;
+                streamedSources.push(src);
+                src.onended = () => { streamedSources = streamedSources.filter(x => x !== src); };
+                lastSource = src;
+                started = true;
+            };
+            let carry = null; // нечётный байт на стыке кусков
+            try {
+                await streamGeminiModel(TTS_MODEL_NAME, payload, {
+                    signal,
+                    onParts: (parts) => {
+                        for (const part of parts) {
+                            const data = part.inlineData?.data;
+                            const mime = part.inlineData?.mimeType || '';
+                            if (!data || !mime.startsWith('audio/')) continue;
+                            const rm = mime.match(/rate=(\d+)/);
+                            if (rm) rate = parseInt(rm[1], 10) || rate;
+                            const bin = atob(data);
+                            let bytes = new Uint8Array(bin.length + (carry ? 1 : 0));
+                            let o = 0;
+                            if (carry) { bytes[0] = carry[0]; o = 1; carry = null; }
+                            for (let i = 0; i < bin.length; i++) bytes[o + i] = bin.charCodeAt(i);
+                            if (bytes.length % 2) { carry = bytes.slice(-1); bytes = bytes.slice(0, -1); }
+                            pcm.push(bytes);
+                            playBytes(bytes);
+                        }
+                    }
+                });
+            } catch (err) {
+                if (!started) err.noAudio = true;
+                throw err;
+            }
+            if (!started) throw Object.assign(new Error('no audio in stream'), { noAudio: true });
+            // Ждём, пока доиграет последний кусок
+            await new Promise(resolve => {
+                if (!lastSource || !isCurrent()) return resolve();
+                const left = Math.max(0, playHead - ctx.currentTime);
+                const timer = setTimeout(resolve, left * 1000 + 400);
+                lastSource.addEventListener('ended', () => { clearTimeout(timer); resolve(); }, { once: true });
+            });
+            // Весь кусок — в кэш, повторное нажатие сыграет сразу
+            const total = pcm.reduce((n, b) => n + b.length, 0);
+            const all = new Uint8Array(total);
+            let off = 0;
+            for (const b of pcm) { all.set(b, off); off += b.length; }
+            let bin = '';
+            for (let i = 0; i < all.length; i += 0x8000) bin += String.fromCharCode.apply(null, all.subarray(i, i + 0x8000));
+            return URL.createObjectURL(pcm16ToWavBlob(btoa(bin), rate));
+        }
+
         /** Озвучка любого текста на указанном языке (основной экран, фото, диалог) */
         async function speakText(text, lang, { fromMain = false } = {}) {
             stopSpeaking();
@@ -4621,22 +4730,23 @@ ${langHint}
             return speakWithGemini();
 
             async function speakWithGemini() {
-            const chunks = splitForSpeech(text);
+            const chunks = speechChunks(text);
 
+            const keyOf = (chunk) => `${lang}\u0001${slow ? 1 : 0}\u0001${chunk}`;
+            const payloadOf = (chunk) => ({
+                // Обычная скорость — только сам текст: служебная приписка («Read naturally in …:») иногда зачитывалась вслух.
+                // Для медленной речи указание нужно, поэтому оно короткое и отделено от текста
+                contents: [{ parts: [{ text: slow ? `Say slowly and clearly, with short pauses between phrases:\n${chunk}` : chunk }] }],
+                generationConfig: {
+                    responseModalities: ["AUDIO"],
+                    speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Aoede" } } }
+                }
+            });
             const fetchChunk = async (chunk) => {
-                const cacheKey = `${lang}\u0001${slow ? 1 : 0}\u0001${chunk}`;
+                const cacheKey = keyOf(chunk);
                 const cached = ttsCache.get(cacheKey);
                 if (cached) return cached;
-                const payload = {
-                    // Обычная скорость — только сам текст: служебная приписка («Read naturally in …:») иногда зачитывалась вслух.
-                    // Для медленной речи указание нужно, поэтому оно короткое и отделено от текста
-                    contents: [{ parts: [{ text: slow ? `Say slowly and clearly, with short pauses between phrases:\n${chunk}` : chunk }] }],
-                    generationConfig: {
-                        responseModalities: ["AUDIO"],
-                        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Aoede" } } }
-                    }
-                };
-                const result = await callGemini(TTS_MODEL_NAME, payload, { retries: 1, signal });
+                const result = await callGemini(TTS_MODEL_NAME, payloadOf(chunk), { retries: 1, signal });
                 const part = (result?.candidates?.[0]?.content?.parts || []).find(p => p.inlineData?.data);
                 const audioData = part?.inlineData?.data;
                 const mimeType = part?.inlineData?.mimeType || '';
@@ -4650,6 +4760,44 @@ ${langHint}
 
             let played = 0;
             try {
+                // Первый кусок (его нет в кэше) — потоком: звук начинается с первых долей секунды.
+                // Следующий кусок тем временем готовится обычным способом
+                let start = 0;
+                if (ttsStreamOk && !ttsCache.get(keyOf(chunks[0]))) {
+                    const prefetch = chunks.length > 1 ? fetchChunk(chunks[1]) : null;
+                    prefetch?.catch(() => {});
+                    try {
+                        const url = await streamSpeechChunk(payloadOf(chunks[0]), signal, () => ttsReq.isCurrent(id));
+                        ttsCache.set(keyOf(chunks[0]), url);
+                        if (!ttsReq.isCurrent(id)) return;
+                        played = start = 1;
+                    } catch (err) {
+                        if (!ttsReq.isCurrent(id) || isAbort(err)) return;
+                        stopStreamedSpeech();
+                        // Потоком звук не пошёл — в этом сеансе озвучиваем обычным способом.
+                        // Оборвался на середине — эту фразу просто озвучиваем заново обычным способом
+                        // (звуковой тракт «спал» — дело не в Gemini: в следующий раз попробуем потоком снова)
+                        if (err?.noAudio && !err.ctxIssue) ttsStreamOk = false;
+                    }
+                    if (start === 1 && chunks.length === 1) {
+                        setSpeakingUI(false);
+                        return;
+                    }
+                    if (start === 1) {
+                        // остальные куски — как обычно; второй уже готовится
+                        let next = prefetch;
+                        for (let i = 1; i < chunks.length; i++) {
+                            const url = await next;
+                            if (!ttsReq.isCurrent(id)) return;
+                            if (i + 1 < chunks.length) { next = fetchChunk(chunks[i + 1]); next.catch(() => {}); }
+                            await playAudioUrl(url);
+                            played = i + 1;
+                            if (!ttsReq.isCurrent(id)) return;
+                        }
+                        if (ttsReq.isCurrent(id)) { currentAudioEl = null; setSpeakingUI(false); }
+                        return;
+                    }
+                }
                 // Следующий кусок готовим, пока звучит текущий — паузы между ними почти нет
                 let next = fetchChunk(chunks[0]);
                 for (let i = 0; i < chunks.length; i++) {
