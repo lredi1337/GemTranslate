@@ -3632,6 +3632,7 @@ ${sourceRule}
          * (раньше она угадывала по тому, появилось ли окно, и иногда уходила раньше времени)
          */
         let warmUpBusy = false;
+        const WARM_ASKED_KEY = 'yx_ai_translator_warm_asked';
         function setWarmUpLabel(text) {
             const warm = document.getElementById('perm-warmup');
             if (!warm || UI_BASE !== 'ru') return;
@@ -3649,17 +3650,24 @@ ${sourceRule}
                 reject(Object.assign(new Error('timeout'), { name: 'PermissionTimeout' }));
             }, 20000))]);
             let result = 'Микрофон недоступен';
-            // Доступ уже выдан (переводчик перезагрузился после «Разрешить») — браузер так и говорит:
-            // подтверждаем сразу, не включая камеру и микрофон впустую (это занимает около секунды)
-            try {
-                const q = (name) => navigator.permissions?.query({ name }).then(r => r.state).catch(() => '');
-                const [mic, cam] = await Promise.all([q('microphone'), q('camera')]);
-                if (mic === 'granted' && cam === 'granted') {
+            // После «Разрешить» Canvas перезагружает переводчик, и ярлык просит доступ ещё раз — для проверки.
+            // Окно Gemini уже выдало и микрофон, и камеру, поэтому проверяем только микрофон: включение камеры
+            // занимает около секунды. Узнаём такой повтор по отметке первого запроса (до перезагрузки) в хранилище
+            let firstAskAt = 0;
+            try { firstAskAt = Number(localStorage.getItem(WARM_ASKED_KEY)) || 0; localStorage.removeItem(WARM_ASKED_KEY); } catch {}
+            if (firstAskAt && Date.now() - firstAskAt < 30000) {
+                try {
+                    const s = await withTimeout(navigator.mediaDevices.getUserMedia({ audio: MIC_CONSTRAINTS }));
+                    s.getTracks().forEach(t => t.stop());
                     setWarmUpLabel('Микрофон и камера готовы');
                     warmUpBusy = false;
                     return;
+                } catch {
+                    // не вышло — обычный полный запрос ниже
                 }
-            } catch {}
+            }
+            // Отметка для перезагруженной страницы (если Canvas перезагрузит переводчик посреди запроса)
+            try { localStorage.setItem(WARM_ASKED_KEY, String(Date.now())); } catch {}
             try {
                 const s = await withTimeout(navigator.mediaDevices.getUserMedia({ audio: MIC_CONSTRAINTS, video: { facingMode: { ideal: 'environment' } } }));
                 s.getTracks().forEach(t => t.stop());
@@ -3678,6 +3686,8 @@ ${sourceRule}
                     }
                 }
             }
+            // Запрос закончился без перезагрузки — отметка больше не нужна
+            try { localStorage.removeItem(WARM_ASKED_KEY); } catch {}
             setWarmUpLabel(result);
             warmUpBusy = false;
         }

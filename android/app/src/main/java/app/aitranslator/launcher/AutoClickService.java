@@ -457,6 +457,9 @@ public class AutoClickService extends AccessibilityService {
         for (AccessibilityNodeInfo root : roots) walk(root, 0, openLabels, expandLabels, found);
         p.edit().putString(Prefs.SEEN, String.join(" · ", seen)).apply();
 
+        // Хронология: переводчик уже ожил в маленьком окне Canvas, ещё до «Развернуть»
+        if (found.translatorVisible && !stepsHas("переводчик виден")) step("переводчик виден до разворота");
+
         // Переводчик уже развёрнут во весь экран (запуск ярлыка повторно): кнопок нет — сразу к разрешениям
         // (через 1,5 с после запуска — чтобы верхняя панель Canvas, если она есть, успела появиться)
         if (!openClicked && !found.canvasScreen && found.translatorVisible && now - armedAt > 1500) {
