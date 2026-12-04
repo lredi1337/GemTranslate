@@ -319,6 +319,13 @@ public class AutoClickService extends AccessibilityService {
 
     /** Закончить запуск: записать итог и убрать заставку */
     private void finish(String result, long hideDelayMs) {
+        // Сколько занял весь запуск — от нажатия на иконку до того, как заставка начнёт исчезать
+        // (по этой цифре видно, ускорилось ли открытие). При возврате время уже есть в тексте
+        long armedAt = Prefs.get(this).getLong(Prefs.ARMED_AT, 0);
+        if (armedAt > 0 && !isResume()) {
+            long total = System.currentTimeMillis() - armedAt + hideDelayMs;
+            result = result + ". Весь запуск — " + total / 100 / 10.0 + " с";
+        }
         Prefs.disarm(this, result);
         session = 0;
         hideSplash(hideDelayMs);
@@ -465,7 +472,7 @@ public class AutoClickService extends AccessibilityService {
                 expandedAt = now;
                 lastClickAt = now;
                 Prefs.extend(this, PERMS_WINDOW_MS, expandResult + "; прошу доступ к микрофону и камере…");
-                schedule(800);
+                schedule(500);
                 return;
             }
         } else if (found.open != null && !openClicked) {
@@ -477,7 +484,7 @@ public class AutoClickService extends AccessibilityService {
             }
         }
         // События приходят не всегда — проверяем ещё раз, пока не истекло время
-        schedule(400);
+        schedule(POLL_MS);
     }
 
     private long resumeGeminiAt;   // когда при возврате впервые увидели Gemini
@@ -518,7 +525,7 @@ public class AutoClickService extends AccessibilityService {
             cancelLaunch("Не удалось открыть ссылку — проверьте её в настройках");
             return;
         }
-        schedule(400);
+        schedule(POLL_MS);
     }
 
     /** Сколько ждать доступ к микрофону после «Развернуть»: переводчик под заставкой ещё загружается */
@@ -526,6 +533,9 @@ public class AutoClickService extends AccessibilityService {
     /** Полоски переводчика не видно столько времени — касаемся у левого края (переводчик без русской подписи) */
     private static final long EDGE_TAP_AFTER_MS = 4000;
     private static final long WARM_RETAP_MS = 3000;
+    private static final long WARM_RETAP_IGNORED_MS = 900;
+    /** Как часто перепроверять экран, если Gemini не присылает событий (они сами запускают проверку через 0,12 с) */
+    private static final long POLL_MS = 250;
 
     // Подписи скрытой кнопки переводчика: он сам сообщает, что происходит с доступом
     private static final String WARM_ASKING = "запрашиваю микрофон и камеру";
@@ -568,7 +578,7 @@ public class AutoClickService extends AccessibilityService {
                 }
                 Prefs.extendAtLeast(this, 12_000);
             }
-            schedule(400);
+            schedule(POLL_MS);
             return;
         }
 
@@ -584,8 +594,10 @@ public class AutoClickService extends AccessibilityService {
         if (warm != null) Prefs.markTranslatorShown(this, roots.isEmpty() ? null : roots.get(0).getPackageName());
         switch (state) {
             case WARM_READY:
+                // Переводчик сам подтвердил доступ — он уже живой и нарисован. После «Разрешить» чуть ждём,
+                // пока закроется окно Gemini (раньше ждали 1,2 с)
                 finish(expandResult + (allowed != null ? allowed : "; доступ к микрофону и камере уже есть"),
-                        allowed != null ? 1200 : 300);
+                        allowed != null ? 450 : 250);
                 return;
             case WARM_DENIED:
                 finish(expandResult + "; доступ к микрофону запрещён — разрешите его в окне при первом нажатии микрофона", 300);
@@ -601,7 +613,7 @@ public class AutoClickService extends AccessibilityService {
                     finish(expandResult + "; переводчик ждёт ответа на запрос доступа, но окна не видно — нажмите «Разрешить» сами", 0);
                     return;
                 }
-                schedule(400);
+                schedule(POLL_MS);
                 return;
             default:
                 askingSince = 0;
@@ -609,11 +621,15 @@ public class AutoClickService extends AccessibilityService {
 
         // Окно только что закрылось: дать переводчику перезагрузиться (или появиться второму окну)
         if (allowTaps > 0 && now - lastDialogAt < 1500) {
-            schedule(400);
+            schedule(POLL_MS);
             return;
         }
 
-        boolean dueTap = warmupAt == 0 || now - warmupAt > WARM_RETAP_MS;
+        // Новый переводчик сразу меняет подпись полоски на «Запрашиваю…». Подпись прежняя спустя 0,9 с —
+        // касание не дошло (Canvas ещё разворачивался): повторяем сразу, а не через 3 с
+        // Не больше двух быстрых повторов: старый переводчик подпись не меняет вовсе — дальше обычный порядок
+        boolean tapIgnored = warm != null && warmupAt > 0 && warmTapsSinceAllow < 3 && Prefs.WARMUP_LABEL.equals(state);
+        boolean dueTap = warmupAt == 0 || now - warmupAt > (tapIgnored ? WARM_RETAP_IGNORED_MS : WARM_RETAP_MS);
         if (warm != null) {
             // Касались полоски, окна нет, а переводчик молчит — старая версия Canvas: доступ, похоже, есть.
             // После «Разрешить» — одно проверочное касание, до него — два
@@ -643,7 +659,7 @@ public class AutoClickService extends AccessibilityService {
                 warmupMethod = "касание у левого края";
             }
         }
-        schedule(400);
+        schedule(POLL_MS);
     }
 
     /** Касание «пальцем» по центру узла */
