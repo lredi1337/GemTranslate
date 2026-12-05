@@ -78,7 +78,40 @@ public class AutoClickService extends AccessibilityService {
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
+        if (event != null && event.getEventType() == AccessibilityEvent.TYPE_VIEW_FOCUSED) pasteIfRequested(event);
         if (isArmed()) schedule(120);
+    }
+
+    /* ---------- «Вставить» в переводчике ---------- */
+
+    /** Скрытое поле переводчика: в него уходит фокус, когда странице не дали прочитать буфер (см. index.html) */
+    private static final String PASTE_MARK = "gt-paste";
+    private long lastPasteAt;
+
+    /**
+     * Переводчик поставил фокус в скрытое поле — нажимаем в нём системное «Вставить». Вставляет сам Gemini
+     * (он на экране, ему буфер доступен), служба содержимое буфера не видит
+     */
+    private void pasteIfRequested(AccessibilityEvent event) {
+        AccessibilityNodeInfo n = event.getSource();
+        if (!isPasteTarget(n)) {
+            AccessibilityNodeInfo root = getRootInActiveWindow();
+            n = root == null ? null : root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+            if (!isPasteTarget(n)) return;
+        }
+        long now = System.currentTimeMillis();
+        if (now - lastPasteAt < 600) return;
+        lastPasteAt = now;
+        n.performAction(AccessibilityNodeInfo.ACTION_PASTE);
+    }
+
+    private static boolean isPasteTarget(AccessibilityNodeInfo n) {
+        if (n == null || !n.isEditable()) return false;
+        return has(n.getViewIdResourceName()) || has(n.getHintText()) || has(n.getContentDescription()) || has(n.getText());
+    }
+
+    private static boolean has(CharSequence s) {
+        return s != null && s.toString().contains(PASTE_MARK);
     }
 
     @Override
