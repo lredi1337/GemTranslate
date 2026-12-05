@@ -40,8 +40,6 @@ public class SetupActivity extends Activity {
     /** Куда добавляются элементы: текущая карточка */
     private LinearLayout box;
 
-    private static final String APK_URL = "https://github.com/lredi1337/GemTranslate/releases/latest/download/Translator.apk";
-
     // Палитра — как у иконки и заставки
     private static final int BG = SplashView.BG;
     private static final int CARD = Color.parseColor("#1F1F24");
@@ -167,14 +165,9 @@ public class SetupActivity extends Activity {
 
         // 5. Обновление
         card(page, "5", "Новая версия приложения");
-        text("Откроется браузер и скачает Translator.apk из последнего релиза. Установите его поверх этого приложения.");
-        secondary("Скачать новую версию", v -> {
-            try {
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(APK_URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            } catch (Exception e) {
-                toast("Не нашёл браузер");
-            }
-        });
+        text("Приложение скачает Translator.apk из последнего релиза и предложит установить его поверх — "
+                + "настройки и ссылка сохранятся.");
+        secondary("Скачать новую версию", v -> startActivity(new Intent(this, UpdateActivity.class)));
     }
 
     /** Кнопки сохранения всегда внизу экрана, не надо листать */
