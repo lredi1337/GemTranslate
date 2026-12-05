@@ -32,6 +32,8 @@ public class SetupActivity extends Activity {
     private TextView lastRun;
     private LinearLayout box;
 
+    private static final String APK_URL = "https://github.com/lredi1337/GemTranslate/releases/latest/download/Translator.apk";
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -108,6 +110,16 @@ public class SetupActivity extends Activity {
         });
         save.setTypeface(Typeface.DEFAULT_BOLD);
         button("Сохранить", v -> { if (save()) toast("Сохранено"); });
+
+        header("5. Новая версия приложения");
+        text("Откроется браузер и скачает Translator.apk из последнего релиза. Установите его поверх этого приложения.");
+        button("Скачать новую версию", v -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(APK_URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (Exception e) {
+                toast("Не нашёл браузер");
+            }
+        });
     }
 
     @Override

@@ -436,11 +436,11 @@ textarea:focus-visible,input:focus-visible{outline:none!important}
 </style>
 <script>try{document.getElementById('skin-plastic').disabled=localStorage.getItem('gt.theme')==='classic'}catch(e){}</script>
 <script>
-// Номер сборки (время сборки в мс): подставляет tools/build-canvas.js, в исходнике 0.
-// Если в памяти лежит установленное из настроек обновление новее этой сборки — прячем страницу,
-// чтобы не мелькнула старая версия: основной скрипт сразу запустит новую поверх (см. updateHandoff)
+// Номер сборки (время сборки в мс): вписывает tools/build-version.js (в GitHub — автоматически).
+// В Canvas страницу прячем, пока из хранилища Canvas не придёт ответ, есть ли установленное обновление,
+// чтобы не мелькнула старая версия (см. applyCloudUpdate). Ответа нет 3 с — показываем как есть
 var APP_BUILD = 1796470914871;
-try{if(!window.__gtInner&&+localStorage.getItem('gt.update.build')>APP_BUILD&&+(localStorage.getItem('gt.update.tries')||0)<3)document.documentElement.style.visibility='hidden'}catch(e){}
+try{if(!window.__gtInner&&typeof __firebase_config!=='undefined'&&__firebase_config){document.documentElement.style.visibility='hidden';window.__gtRevealTimer=setTimeout(function(){document.documentElement.style.visibility=''},3000)}}catch(e){}
 </script>
 </head>
 <body class="bg-yx-panel text-slate-100 font-sans w-full overflow-hidden select-none">
@@ -1088,18 +1088,68 @@ try{if(!window.__gtInner&&+localStorage.getItem('gt.update.build')>APP_BUILD&&+(
         const apiKey = ""; // Автоматически подставляется средой Canvas
 
         /* ---------- Обновление из настроек ----------
-         * Только по кнопке: «Проверить обновления» → «Обновить Canvas». При обычном запуске сеть не трогаем.
-         * Скачанная сборка хранится в памяти окна и при следующих запусках открывается вместо встроенной —
-         * во вложенном окне на весь экран (та же память, тот же ключ API и вход). Если новая сборка
-         * трижды подряд не дошла до конца запуска, она удаляется и снова работает встроенная */
-        const UPDATE_KEYS = { build: 'gt.update.build', code: 'gt.update.code', tries: 'gt.update.tries', ok: 'gt.update.ok' };
+         * Только по кнопке: «Проверить обновления» → «Обновить Canvas». Сам GitHub при обычном запуске не трогаем.
+         * Память браузера Gemini стирает при каждом запуске, поэтому скачанная сборка (сжатая) хранится
+         * в хранилище Canvas (Firestore, документ UPDATE_DOC рядом с настройками). При запуске вставленная версия
+         * забирает её оттуда и открывает вместо себя во вложенном окне на весь экран (та же память, ключ API и вход).
+         * Если новая сборка трижды подряд не дошла до конца запуска, она удаляется и снова работает вставленная */
+        const UPDATE_DOC = 'gt_update';
         const UPDATE_SOURCES = [
             'https://raw.githubusercontent.com/lredi1337/GemTranslate/main/',
             'https://cdn.jsdelivr.net/gh/lredi1337/GemTranslate@main/'
         ];
         const APK_URL = 'https://github.com/lredi1337/GemTranslate/releases/latest/download/Translator.apk';
+        function revealPage() {
+            clearTimeout(window.__gtRevealTimer);
+            if (!document.querySelector('iframe[data-gt-build]')) document.documentElement.style.visibility = '';
+        }
+        /** Удалить сохранённое обновление (снова будет работать вставленная версия) */
         function dropUpdate() {
-            try { Object.values(UPDATE_KEYS).forEach(k => localStorage.removeItem(k)); } catch {}
+            try { if (cloud.fs) cloud.fs.deleteDoc(cloud.fs.doc(cloud.col, UPDATE_DOC)).catch(() => {}); } catch {}
+        }
+        /** Код сборки → { gz } (gzip в base64, ~130 КБ вместо 550) или { raw }, если браузер не умеет сжимать */
+        async function packCode(code) {
+            if (typeof CompressionStream === 'undefined') return { raw: code };
+            const buf = new Uint8Array(await new Response(new Blob([code]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+            let bin = '';
+            for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+            return { gz: btoa(bin) };
+        }
+        async function unpackCode(d) {
+            if (typeof d.raw === 'string') return d.raw;
+            const bin = atob(d.gz);
+            const buf = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+            return await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+        }
+        /** Сохранить скачанную сборку в хранилище Canvas. false — хранилища нет (откроется только до перезапуска) */
+        async function saveUpdate(build, code) {
+            if (!cloud.fs) return false;
+            try {
+                await cloud.fs.setDoc(cloud.fs.doc(cloud.col, UPDATE_DOC), { build, tries: 0, ok: 0, ts: Date.now(), ...(await packCode(code)) });
+                return true;
+            } catch { return false; }
+        }
+        /** Вложенная сборка дошла до конца запуска — помечаем, что она рабочая (вызывает её init) */
+        function markBuildOk(build) {
+            try { if (cloud.fs) cloud.fs.setDoc(cloud.fs.doc(cloud.col, UPDATE_DOC), { ok: build }, { merge: true }).catch(() => {}); } catch {}
+        }
+        window.__gtSaveUpdate = saveUpdate;
+        window.__gtBuildOk = markBuildOk;
+        /** При запуске: в хранилище есть сборка новее вставленной — открываем её. d — документ UPDATE_DOC или null */
+        async function applyCloudUpdate(d) {
+            if (window.__gtInner) return;
+            try {
+                const build = d ? +d.build || 0 : 0;
+                if (!d || (!d.gz && typeof d.raw !== 'string')) { if (d) dropUpdate(); return; }
+                if (build <= APP_BUILD) { dropUpdate(); return; }  // вставлена версия не старее — она и главная
+                const ok = +d.ok === build;
+                const tries = +d.tries || 0;
+                if (!ok && tries >= 3) { dropUpdate(); return; }
+                const code = await unpackCode(d);
+                if (!ok) cloud.fs.setDoc(cloud.fs.doc(cloud.col, UPDATE_DOC), { tries: tries + 1 }, { merge: true }).catch(() => {});
+                launchBuild(code);
+            } catch {} finally { revealPage(); }
         }
         /** Запускает сборку `code` во вложенном окне поверх этой страницы */
         function launchBuild(code) {
@@ -1124,22 +1174,6 @@ try{if(!window.__gtInner&&+localStorage.getItem('gt.update.build')>APP_BUILD&&+(
             document.documentElement.style.overflow = 'hidden';
             (document.body || document.documentElement).appendChild(f);
         }
-        /** true — работает скачанная сборка (во вложенном окне), а эту дальше не запускаем */
-        const updateHandoff = (() => {
-            if (window.__gtInner) return false;
-            const show = () => { document.documentElement.style.visibility = ''; };
-            try {
-                const build = +localStorage.getItem(UPDATE_KEYS.build) || 0;
-                if (build <= APP_BUILD) { if (build) dropUpdate(); return false; }  // вставлена версия не старее — она и главная
-                const ok = +localStorage.getItem(UPDATE_KEYS.ok) === build;
-                const tries = +localStorage.getItem(UPDATE_KEYS.tries) || 0;
-                const code = localStorage.getItem(UPDATE_KEYS.code);
-                if (!code || (!ok && tries >= 3)) { dropUpdate(); show(); return false; }
-                if (!ok) localStorage.setItem(UPDATE_KEYS.tries, String(tries + 1));
-                launchBuild(code);
-                return true;
-            } catch { show(); return false; }
-        })();
         // Модель перевода выбирается сама: сначала Gemini 4 Hydrogen (быстрее), а если Canvas её не пускает —
         // Gemini 3 Flash (см. withModel). "auto" — метка для callGemini/streamGemini, а не имя модели
         const MODEL_NAME = "auto";
@@ -1482,7 +1516,7 @@ try{if(!window.__gtInner&&+localStorage.getItem('gt.update.build')>APP_BUILD&&+(
         // Пока человек ничего не нажал, записи — это значения по умолчанию при запуске: они не должны затирать облако
         let userActed = false;
         ['pointerdown', 'keydown'].forEach(ev => window.addEventListener(ev, () => { userActed = true; }, { capture: true, once: true }));
-        const cloud = { write: null, queue: {}, timer: null };
+        const cloud = { write: null, queue: {}, timer: null, fs: null, col: null };
 
         function localStamp(key, ts) {
             try {
@@ -1534,6 +1568,7 @@ try{if(!window.__gtInner&&+localStorage.getItem('gt.update.build')>APP_BUILD&&+(
         /** Подключить хранилище Canvas, забрать сохранённое и применить, если оно новее локального */
         async function initCloudSync() {
             if (typeof __firebase_config === 'undefined' || !__firebase_config) return;
+            let updateDoc = null;
             try {
                 const FB = 'https://www.gstatic.com/firebasejs/11.6.1/';
                 const [{ initializeApp }, authMod, fs] = await Promise.all([
@@ -1548,16 +1583,18 @@ try{if(!window.__gtInner&&+localStorage.getItem('gt.update.build')>APP_BUILD&&+(
                     await authMod.signInAnonymously(auth);
                 }
                 const uid = auth.currentUser?.uid;
-                if (!uid) return;
+                if (!uid) { revealPage(); return; }
                 const appId = typeof __app_id !== 'undefined' && __app_id ? String(__app_id) : 'default-app-id';
                 const db = fs.getFirestore(app);
                 const col = fs.collection(db, 'artifacts', appId, 'users', uid, 'translator');
 
+                cloud.fs = fs; cloud.col = col;
                 const snap = await fs.getDocs(col);
                 let changed = false;
                 snap.forEach(d => {
                     const key = d.id;
                     const data = d.data();
+                    if (key === UPDATE_DOC) { updateDoc = data; return; }
                     if (!CLOUD_KEYS.has(key) || !data || typeof data.ts !== 'number') return;
                     if (data.ts <= localStamp(key)) return; // локальное новее — его и отправим ниже
                     try {
@@ -1574,6 +1611,7 @@ try{if(!window.__gtInner&&+localStorage.getItem('gt.update.build')>APP_BUILD&&+(
             } catch {
                 // Хранилище недоступно — работаем как раньше, только с памятью браузера
             }
+            applyCloudUpdate(updateDoc);
         }
 
         /** Независимый «слот» запросов: новый запрос отменяет предыдущий, устаревшие ответы игнорируются. */
@@ -1671,9 +1709,9 @@ try{if(!window.__gtInner&&+localStorage.getItem('gt.update.build')>APP_BUILD&&+(
                 'upd.title': 'Обновления', 'upd.check': 'Проверить обновления', 'upd.checking': 'Проверяю…', 'upd.latest': 'Установлена последняя версия переводчика',
                 'upd.foundBoth': 'Есть обновления для Canvas и приложения', 'upd.foundCanvas': 'Есть обновление для Canvas', 'upd.foundApp': 'Есть обновление для приложения',
                 'upd.canvas': 'Обновить Canvas', 'upd.canvasHint': 'Версия от {date}', 'upd.installing': 'Загружаю обновление…',
-                'upd.app': 'Скачать приложение', 'upd.appHint': 'Версия {version}, установите поверх старой', 'upd.appStarted': 'Скачивание APK откроется в браузере',
+                'upd.app': 'Скачать приложение', 'upd.appHint': 'Версия {version}, установите поверх старой', 'upd.appStarted': 'Скачивание APK откроется в браузере', 'upd.appCopied': 'Ссылка на APK скопирована: если браузер не открылся, вставьте её в Chrome',
                 'upd.version': 'Canvas от {date}', 'upd.dev': 'Версия для разработки', 'upd.failed': 'Не удалось связаться с GitHub. Попробуйте позже', 'upd.bad': 'Обновление ещё выкладывается. Попробуйте через минуту',
-                'upd.done': 'Обновлено. Перезапускаю…',
+                'upd.done': 'Обновлено. Перезапускаю…', 'upd.noCloud': 'Обновлено до перезапуска: хранилище Canvas недоступно',
                 'settings': 'Настройки', 'set.theme': 'Оформление', 'set.plastic': 'Пластик', 'set.classic': 'Классика', 'set.slow': 'Медленная речь', 'set.slowHint': 'Озвучка перевода в 0,7 раза медленнее', 'set.showUnder': 'Показывать под переводом', 'set.detected': 'Определённый язык', 'set.detectedHint': '«Определен: Русский»', 'set.speed': 'Модель и время ответа', 'set.voice': 'Размер записи голоса', 'set.voiceHint': '«Голос: сжатый, 6 КБ вместо 78 КБ»', 'set.historyHint': 'Или потяните главный экран вниз',
                 'detectLang': 'Определить язык', 'detected': 'Определен: {lang}', 'didYouMean': 'Возможно, вы имели в виду:', 'recent': 'Недавние',
                 'input.placeholder': 'Введите текст', 'input.aria': 'Исходный текст', 'speakNow': 'Говорите…',
@@ -1753,9 +1791,9 @@ try{if(!window.__gtInner&&+localStorage.getItem('gt.update.build')>APP_BUILD&&+(
                 'upd.title': 'Updates', 'upd.check': 'Check for updates', 'upd.checking': 'Checking…', 'upd.latest': 'You have the latest version of the translator',
                 'upd.foundBoth': 'Updates for Canvas and the app', 'upd.foundCanvas': 'Canvas update available', 'upd.foundApp': 'App update available',
                 'upd.canvas': 'Update Canvas', 'upd.canvasHint': 'Version from {date}', 'upd.installing': 'Downloading update…',
-                'upd.app': 'Download the app', 'upd.appHint': 'Version {version}, install over the old one', 'upd.appStarted': 'The APK download will open in the browser',
+                'upd.app': 'Download the app', 'upd.appHint': 'Version {version}, install over the old one', 'upd.appStarted': 'The APK download will open in the browser', 'upd.appCopied': "APK link copied: if the browser didn't open, paste it into Chrome",
                 'upd.version': 'Canvas from {date}', 'upd.dev': 'Development version', 'upd.failed': "Couldn't reach GitHub. Try again later", 'upd.bad': 'The update is still being published. Try again in a minute',
-                'upd.done': 'Updated. Restarting…',
+                'upd.done': 'Updated. Restarting…', 'upd.noCloud': 'Updated until restart: Canvas storage is unavailable',
                 'settings': 'Settings', 'set.theme': 'Appearance', 'set.plastic': 'Plastic', 'set.classic': 'Classic', 'set.slow': 'Slow speech', 'set.slowHint': 'Read translations 0.7× slower', 'set.showUnder': 'Show under translation', 'set.detected': 'Detected language', 'set.detectedHint': '“Detected: Russian”', 'set.speed': 'Model and response time', 'set.voice': 'Voice recording size', 'set.voiceHint': '“Voice: compressed, 6 KB instead of 78 KB”', 'set.historyHint': 'Or pull the main screen down',
                 'detectLang': 'Detect language', 'detected': 'Detected: {lang}', 'didYouMean': 'Did you mean:', 'recent': 'Recent',
                 'input.placeholder': 'Enter text', 'input.aria': 'Source text', 'speakNow': 'Speak…',
@@ -5389,7 +5427,7 @@ ${langHint}
             renderUpdateRow();
         }
 
-        /* ---------- Обновления (см. UPDATE_KEYS в начале скрипта) ---------- */
+        /* ---------- Обновления (см. UPDATE_DOC в начале скрипта) ---------- */
         const upd = { state: 'idle', canvas: null, app: null, installing: false };
         function buildDate(build) {
             try { return new Date(build).toLocaleString(UI_LOCALE, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); }
@@ -5478,34 +5516,24 @@ ${langHint}
                     showToast(t('upd.bad'), 'error');
                     return;
                 }
-                localStorage.setItem(UPDATE_KEYS.code, code);
-                localStorage.setItem(UPDATE_KEYS.tries, '0');
-                localStorage.removeItem(UPDATE_KEYS.ok);
-                localStorage.setItem(UPDATE_KEYS.build, String(m[1]));
-                showToast(t('upd.done'), 'success');
-                // Перезапуск окна: при запуске сохранённая сборка откроется вместо встроенной.
-                // Если окно Gemini перезагрузку не пропустит — запускаем новую сборку сразу поверх
+                // Сохраняет и запускает всегда вставленная версия (внешнее окно): у неё хранилище и место для сборки.
+                // Перезагружать окно нельзя: Gemini при этом стирает память, новая сборка открывается сразу поверх
                 const host = window.__gtInner ? parent : window;
-                setTimeout(() => {
-                    try { host.location.reload(); } catch {}
-                    setTimeout(() => { try { host.launchBuild(code); } catch {} }, 1500);
-                }, 700);
+                const saved = await host.__gtSaveUpdate(+m[1], code);
+                showToast(t(saved ? 'upd.done' : 'upd.noCloud'), saved ? 'success' : 'info');
+                setTimeout(() => { try { host.launchBuild(code); } catch {} }, saved ? 700 : 2500);
             } catch {
-                dropUpdate();
                 upd.installing = false; renderUpdateRow();
                 showToast(t('upd.failed'), 'error');
             }
         }
-        function downloadApp() {
-            // Откроется браузер и скачает APK; установить его — поверх старого
-            let w = null;
-            try { w = window.open(APK_URL, '_blank', 'noopener'); } catch {}
-            if (!w) {
-                const a = document.createElement('a');
-                a.href = APK_URL; a.target = '_blank'; a.rel = 'noopener';
-                document.body.appendChild(a); a.click(); a.remove();
-            }
-            showToast(t('upd.appStarted'), 'info');
+        async function downloadApp() {
+            // Пробуем открыть браузер (он скачает APK; ставить поверх старого). Окно Gemini внешние ссылки
+            // часто не пропускает, а узнать, открылось ли, нельзя, поэтому ссылку всегда кладём в буфер обмена.
+            // Надёжный путь — в самом ярлыке: долгое нажатие на иконку → «Настройки» → «Скачать новую версию»
+            try { window.open(APK_URL, '_blank'); } catch {}
+            const copied = await copyText(APK_URL);
+            showToast(t(copied ? 'upd.appCopied' : 'upd.appStarted'), 'info');
         }
         function openSettings() {
             renderSettings();
@@ -7806,12 +7834,10 @@ ${langHint}
             }
             updateDialogKeyboardReserve(); // запоминаем высоту окна без клавиатуры
             // Скачанная сборка запустилась до конца — больше не считаем попытки
-            if (window.__gtInner) try { localStorage.setItem(UPDATE_KEYS.ok, String(APP_BUILD)); } catch {}
+            if (window.__gtInner) try { parent.__gtBuildOk(APP_BUILD); } catch {}
         }
 
-        if (updateHandoff) {
-            // работает скачанная сборка во вложенном окне
-        } else if (document.readyState === 'loading') {
+        if (document.readyState === 'loading') {
             document.addEventListener('DOMContentLoaded', init);
         } else {
             init();
