@@ -31,8 +31,20 @@ const OUT = path.join(OUT_DIR, 'translator-canvas.html');
     const keyLine = /const apiKey\s*=\s*""\s*[,;]/;
     if (!keyLine.test(out)) throw new Error('Не нашёл объявление apiKey в сжатом коде');
     out = out.replace(keyLine, 'const apiKey = ""; // Автоматически подставляется средой Canvas\n');
+    // Номер сборки = время сборки в мс. Код не менялся — номер прежний, чтобы «Проверить обновления»
+    // не предлагало то же самое ещё раз. Рядом version.json: его читает кнопка обновления в настройках
+    const buildLine = /\bAPP_BUILD\s*=\s*0\b/;
+    if ((out.match(new RegExp(buildLine, 'g')) || []).length !== 1) throw new Error('Не нашёл APP_BUILD = 0 (ровно один раз)');
+    const hash = require('crypto').createHash('sha256').update(out).digest('hex').slice(0, 16);
+    const VERSION = path.join(OUT_DIR, 'version.json');
+    let prev = {};
+    try { prev = JSON.parse(fs.readFileSync(VERSION, 'utf8')); } catch {}
+    const build = prev.hash === hash && prev.build ? prev.build : Date.now();
+    out = out.replace(buildLine, `APP_BUILD=${build}`);
     fs.mkdirSync(OUT_DIR, { recursive: true });
     fs.writeFileSync(OUT, out);
+    fs.writeFileSync(VERSION, JSON.stringify({ build, hash, date: new Date(build).toISOString() }, null, 2) + '\n');
+    console.log(`сборка ${build} (${new Date(build).toISOString()})${build === prev.build ? ', код не менялся' : ''}`);
     const cyr = (out.match(/[а-яёА-ЯЁ]/g) || []).length;
     const tokens = Math.round((out.length - cyr) / 4 + cyr / 2);
     console.log(`${path.relative(process.cwd(), OUT)}: ${(out.length / 1024).toFixed(0)} КБ, ~${tokens} токенов (было ${(html.length / 1024).toFixed(0)} КБ)`);
