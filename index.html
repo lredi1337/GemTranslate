@@ -653,6 +653,9 @@ try{if(!window.__gtInner&&typeof __firebase_config!=='undefined'&&__firebase_con
                     <button type="button" class="st-row" data-pref="voice"><span><span data-i18n="set.voice">Размер записи голоса</span><small data-i18n="set.voiceHint">«Голос: сжатый, 6 КБ вместо 78 КБ»</small></span><span class="st-switch" role="switch"></span></button>
                 </div>
                 <div class="st-group">
+                    <button type="button" class="st-row" id="st-toasts-row"><span><span data-i18n="set.toasts">Подсказки сверху</span><small data-i18n="set.toastsHint">Всплывающие сообщения о том, что произошло. Ошибки и «Отменить» видны всегда</small></span><span class="st-switch" role="switch" id="st-toasts" aria-checked="true"></span></button>
+                </div>
+                <div class="st-group">
                     <button type="button" class="st-row" id="settings-history"><span><span data-i18n="history.open">История и избранное</span><small data-i18n="set.historyHint">Или потяните главный экран вниз</small></span><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg></button>
                 </div>
                 <!-- Обновление только по кнопке: при обычном запуске приложение в сеть за обновлениями не ходит -->
@@ -1723,7 +1726,7 @@ try{if(!window.__gtInner&&typeof __firebase_config!=='undefined'&&__firebase_con
                 'upd.app': 'Скачать приложение', 'upd.appHint': 'Версия {version}, установите поверх старой', 'upd.appStarted': 'Скачивание APK откроется в браузере', 'upd.appCopied': 'Ссылка на APK скопирована: если браузер не открылся, вставьте её в Chrome',
                 'upd.version': 'Canvas от {date}', 'upd.dev': 'Версия для разработки', 'upd.failed': 'Не удалось связаться с GitHub. Попробуйте позже', 'upd.bad': 'Обновление ещё выкладывается. Попробуйте через минуту',
                 'upd.done': 'Обновлено. Перезапускаю…', 'upd.noCloud': 'Обновлено до перезапуска: хранилище Canvas недоступно',
-                'settings': 'Настройки', 'set.theme': 'Оформление', 'set.plastic': 'Пластик', 'set.classic': 'Классика', 'set.slow': 'Медленная речь', 'set.slowHint': 'Озвучка перевода в 0,7 раза медленнее', 'set.showUnder': 'Показывать под переводом', 'set.detected': 'Определённый язык', 'set.detectedHint': '«Определен: Русский»', 'set.speed': 'Модель и время ответа', 'set.voice': 'Размер записи голоса', 'set.voiceHint': '«Голос: сжатый, 6 КБ вместо 78 КБ»', 'set.historyHint': 'Или потяните главный экран вниз',
+                'settings': 'Настройки', 'set.theme': 'Оформление', 'set.plastic': 'Пластик', 'set.classic': 'Классика', 'set.slow': 'Медленная речь', 'set.slowHint': 'Озвучка перевода в 0,7 раза медленнее', 'set.showUnder': 'Показывать под переводом', 'set.detected': 'Определённый язык', 'set.detectedHint': '«Определен: Русский»', 'set.speed': 'Модель и время ответа', 'set.voice': 'Размер записи голоса', 'set.voiceHint': '«Голос: сжатый, 6 КБ вместо 78 КБ»', 'set.historyHint': 'Или потяните главный экран вниз', 'set.toasts': 'Подсказки сверху', 'set.toastsHint': 'Всплывающие сообщения о том, что произошло. Ошибки и «Отменить» видны всегда',
                 'detectLang': 'Определить язык', 'detected': 'Определен: {lang}', 'didYouMean': 'Возможно, вы имели в виду:', 'recent': 'Недавние',
                 'input.placeholder': 'Введите текст', 'input.aria': 'Исходный текст', 'speakNow': 'Говорите…',
                 'paste': 'Вставить', 'paste.title': 'Вставить из буфера',
@@ -1805,7 +1808,7 @@ try{if(!window.__gtInner&&typeof __firebase_config!=='undefined'&&__firebase_con
                 'upd.app': 'Download the app', 'upd.appHint': 'Version {version}, install over the old one', 'upd.appStarted': 'The APK download will open in the browser', 'upd.appCopied': "APK link copied: if the browser didn't open, paste it into Chrome",
                 'upd.version': 'Canvas from {date}', 'upd.dev': 'Development version', 'upd.failed': "Couldn't reach GitHub. Try again later", 'upd.bad': 'The update is still being published. Try again in a minute',
                 'upd.done': 'Updated. Restarting…', 'upd.noCloud': 'Updated until restart: Canvas storage is unavailable',
-                'settings': 'Settings', 'set.theme': 'Appearance', 'set.plastic': 'Plastic', 'set.classic': 'Classic', 'set.slow': 'Slow speech', 'set.slowHint': 'Read translations 0.7× slower', 'set.showUnder': 'Show under translation', 'set.detected': 'Detected language', 'set.detectedHint': '“Detected: Russian”', 'set.speed': 'Model and response time', 'set.voice': 'Voice recording size', 'set.voiceHint': '“Voice: compressed, 6 KB instead of 78 KB”', 'set.historyHint': 'Or pull the main screen down',
+                'settings': 'Settings', 'set.theme': 'Appearance', 'set.plastic': 'Plastic', 'set.classic': 'Classic', 'set.slow': 'Slow speech', 'set.slowHint': 'Read translations 0.7× slower', 'set.showUnder': 'Show under translation', 'set.detected': 'Detected language', 'set.detectedHint': '“Detected: Russian”', 'set.speed': 'Model and response time', 'set.voice': 'Voice recording size', 'set.voiceHint': '“Voice: compressed, 6 KB instead of 78 KB”', 'set.historyHint': 'Or pull the main screen down', 'set.toasts': 'Pop-up hints', 'set.toastsHint': 'Short messages about what just happened. Errors and “Undo” are always shown',
                 'detectLang': 'Detect language', 'detected': 'Detected: {lang}', 'didYouMean': 'Did you mean:', 'recent': 'Recent',
                 'input.placeholder': 'Enter text', 'input.aria': 'Source text', 'speakNow': 'Speak…',
                 'paste': 'Paste', 'paste.title': 'Paste from clipboard',
@@ -2764,8 +2767,14 @@ try{if(!window.__gtInner&&typeof __firebase_config!=='undefined'&&__firebase_con
 
         let toastActionHandler = null;
 
+        /** Подсказки сверху можно выключить в настройках; ошибки и подсказки с кнопкой («Отменить») видны всегда */
+        const TOASTS_KEY = 'gt.toasts';
+        let toastsEnabled = true;
+        try { toastsEnabled = localStorage.getItem(TOASTS_KEY) !== 'off'; } catch {}
+
         /** Уведомление; action — кнопка в нём (например, «Отменить»), тогда оно висит дольше */
         function showToast(msg, type = 'info', { action } = {}) {
+            if (!toastsEnabled && type !== 'error' && !action) return;
             clearTimeout(toastTimer);
             els.toastMessage.textContent = msg;
             els.toastIcon.className = `w-2 h-2 rounded-full inline-block shrink-0 ${TOAST_COLORS[type] || TOAST_COLORS.info}`;
@@ -5434,6 +5443,7 @@ ${langHint}
             document.querySelectorAll('#settings-body [data-pref]').forEach(row =>
                 row.querySelector('.st-switch').setAttribute('aria-checked', String(!!infoPrefs[row.dataset.pref])));
             document.getElementById('st-slow').setAttribute('aria-checked', String(!!state.slowSpeech));
+            document.getElementById('st-toasts').setAttribute('aria-checked', String(toastsEnabled));
             document.body.classList.toggle('hide-detected', !infoPrefs.detected);
             renderUpdateRow();
         }
@@ -5570,6 +5580,12 @@ ${langHint}
                 setModelInfo(infoLast);
             }));
             document.getElementById('st-slow-row').addEventListener('click', () => { toggleSlowSpeech(); renderSettings(); });
+            document.getElementById('st-toasts-row').addEventListener('click', () => {
+                toastsEnabled = !toastsEnabled;
+                try { localStorage.setItem(TOASTS_KEY, toastsEnabled ? 'on' : 'off'); } catch {}
+                if (!toastsEnabled) hideToast();
+                renderSettings();
+            });
             document.getElementById('settings-history').addEventListener('click', () => { closeSettings(); openHistoryModal(); });
             document.getElementById('st-update-row').addEventListener('click', checkUpdates);
             document.getElementById('st-upd-canvas').addEventListener('click', installCanvasUpdate);
@@ -7641,11 +7657,13 @@ ${langHint}
                 if (!state.dialog.autoSpeak) stopSpeaking();
                 saveDialogPrefs();
                 syncDialogControls();
+                showToast(state.dialog.autoSpeak ? t('dialog.autoSpeakOn') : t('dialog.autoSpeakOff'), 'info');
             });
             els.dialogEssenceBtn.addEventListener('click', () => {
                 state.dialog.essence = !state.dialog.essence;
                 saveDialogPrefs();
                 syncDialogControls();
+                showToast(state.dialog.essence ? t('dialog.essenceOn') : t('dialog.essenceOff'), 'info');
             });
             // Очистка — двойным подтверждением: разговор теперь сохраняется, случайно стереть обидно
             let clearArmedUntil = 0;
