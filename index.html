@@ -436,19 +436,11 @@ textarea:focus-visible,input:focus-visible{outline:none!important}
 </style>
 <script>try{document.getElementById('skin-plastic').disabled=localStorage.getItem('gt.theme')==='classic'}catch(e){}</script>
 <script>
-<<<<<<< HEAD
 // Номер сборки (время сборки в мс): вписывает tools/build-version.js (в GitHub — автоматически).
 // В Canvas страницу прячем, пока из хранилища Canvas не придёт ответ, есть ли установленное обновление,
 // чтобы не мелькнула старая версия (см. applyCloudUpdate). Ответа нет 3 с — показываем как есть
 var APP_BUILD = 1796470914871;
 try{if(!window.__gtInner&&typeof __firebase_config!=='undefined'&&__firebase_config){document.documentElement.style.visibility='hidden';window.__gtRevealTimer=setTimeout(function(){document.documentElement.style.visibility=''},3000)}}catch(e){}
-=======
-// Номер сборки (время сборки в мс): подставляет tools/build-canvas.js, в исходнике 0.
-// Если в памяти лежит установленное из настроек обновление новее этой сборки — прячем страницу,
-// чтобы не мелькнула старая версия: основной скрипт сразу запустит новую поверх (см. updateHandoff)
-var APP_BUILD = 1796470914871;
-try{if(!window.__gtInner&&+localStorage.getItem('gt.update.build')>APP_BUILD&&+(localStorage.getItem('gt.update.tries')||0)<3)document.documentElement.style.visibility='hidden'}catch(e){}
->>>>>>> origin/main
 </script>
 </head>
 <body class="bg-yx-panel text-slate-100 font-sans w-full overflow-hidden select-none">
@@ -1096,20 +1088,12 @@ try{if(!window.__gtInner&&+localStorage.getItem('gt.update.build')>APP_BUILD&&+(
         const apiKey = ""; // Автоматически подставляется средой Canvas
 
         /* ---------- Обновление из настроек ----------
-<<<<<<< HEAD
          * Только по кнопке: «Проверить обновления» → «Обновить Canvas». Сам GitHub при обычном запуске не трогаем.
          * Память браузера Gemini стирает при каждом запуске, поэтому скачанная сборка (сжатая) хранится
          * в хранилище Canvas (Firestore, документ UPDATE_DOC рядом с настройками). При запуске вставленная версия
          * забирает её оттуда и открывает вместо себя во вложенном окне на весь экран (та же память, ключ API и вход).
          * Если новая сборка трижды подряд не дошла до конца запуска, она удаляется и снова работает вставленная */
         const UPDATE_DOC = 'gt_update';
-=======
-         * Только по кнопке: «Проверить обновления» → «Обновить Canvas». При обычном запуске сеть не трогаем.
-         * Скачанная сборка хранится в памяти окна и при следующих запусках открывается вместо встроенной —
-         * во вложенном окне на весь экран (та же память, тот же ключ API и вход). Если новая сборка
-         * трижды подряд не дошла до конца запуска, она удаляется и снова работает встроенная */
-        const UPDATE_KEYS = { build: 'gt.update.build', code: 'gt.update.code', tries: 'gt.update.tries', ok: 'gt.update.ok' };
->>>>>>> origin/main
         const UPDATE_SOURCES = [
             'https://raw.githubusercontent.com/lredi1337/GemTranslate/main/',
             'https://cdn.jsdelivr.net/gh/lredi1337/GemTranslate@main/'
