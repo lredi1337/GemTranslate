@@ -1107,7 +1107,7 @@ try{if(!window.__gtInner&&typeof __firebase_config!=='undefined'&&__firebase_con
         function dropUpdate() {
             try { if (cloud.fs) cloud.fs.deleteDoc(cloud.fs.doc(cloud.col, UPDATE_DOC)).catch(() => {}); } catch {}
         }
-        /** Код сборки → { gz } (gzip в base64, ~130 КБ вместо 550) или { raw }, если браузер не умеет сжимать */
+        /** Код сборки → { gz } (gzip в base64, ~176 КБ вместо 490; распаковка даёт исходный код символ в символ) или { raw } */
         async function packCode(code) {
             if (typeof CompressionStream === 'undefined') return { raw: code };
             const buf = new Uint8Array(await new Response(new Blob([code]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
