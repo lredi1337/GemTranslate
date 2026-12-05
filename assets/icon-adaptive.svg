@@ -1,41 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="-128 -128 768 768" width="768" height="768">
-  <defs>
-    
-    <!-- Серая «страница» справа от косого разреза -->
-    <clipPath id="page"><path d="M171.25 -128 L640 -128 L640 640 L415.75 640 Z"/></clipPath>
-    <linearGradient id="blue" gradientUnits="userSpaceOnUse" x1="0" y1="-128" x2="0" y2="640">
-      <stop offset="0" stop-color="#2F86F0"/>
-      <stop offset="1" stop-color="#2373E4"/>
-    </linearGradient>
-    <linearGradient id="paper" gradientUnits="userSpaceOnUse" x1="-128" y1="-128" x2="640" y2="640">
-      <stop offset="0" stop-color="#E9ECEF"/>
-      <stop offset="1" stop-color="#DADEE2"/>
-    </linearGradient>
-    <!-- Тень у сгиба: от разреза вглубь серой части -->
-    <linearGradient id="fold" gradientUnits="userSpaceOnUse" x1="293" y1="256" x2="340" y2="240">
-      <stop offset="0" stop-color="#000" stop-opacity="0.16"/>
-      <stop offset="1" stop-color="#000" stop-opacity="0"/>
-    </linearGradient>
-  </defs>
-  <g>
-    <rect x="-128" y="-128" width="768" height="768" fill="url(#blue)"/>
-    <g clip-path="url(#page)">
-      <rect x="-128" y="-128" width="768" height="768" fill="url(#paper)"/>
-      <!-- Нижняя грань листа чуть темнее -->
-      <path d="M83.6 -128 L640 422.5 L640 640 L415.75 640 L171.25 -128 Z" fill="#C9CED4" opacity="0.45"/>
-      <rect x="-128" y="-128" width="768" height="768" fill="url(#fold)"/>
-      <!-- 文 -->
-      <path fill="none" stroke="#4E6175" stroke-width="21" stroke-linecap="butt" stroke-linejoin="round"
-        d="M373 150 V192 M266 192 H474 M426 190 Q404 290 290 348 M316 190 Q352 292 470 336"/>
-    </g>
-    <!-- Ai -->
-    <g fill="#FFFFFF">
-      <!-- «A»: ножки 27 px, узкая верхушка, перекладина 20 px -->
-      <path fill-rule="evenodd" d="M48 334 L94 190 L120 190 L166 334 L138 334 L127 300 L87 300 L76 334 Z M93.5 279 L120.5 279 L107 236.8 Z"/>
-      <!-- «i» вплотную к «A» -->
-      <rect x="178" y="238" width="27" height="96"/>
-      <!-- Искра вместо точки над i -->
-      <path d="M191.5 160 Q195 189 222 193 Q195 197 191.5 226 Q188 197 161 193 Q188 189 191.5 160 Z"/>
-    </g>
-  </g>
+  <!-- GemTranslate: белый пузырь с «A» поверх оранжевого с «文», «вспышки» справа сверху -->
+  <!-- Адаптивная иконка Android: 768 = 108 dp, видимая часть — центральные 512 (72 dp) -->
+  <rect x="-128" y="-128" width="768" height="768" fill="#151518"/>
+  <g transform="translate(256 256) scale(0.86) translate(-260 -272)"><g transform="rotate(3 336 297)"><path d="M278 204 H394 Q456 204 456 266 V328 Q456 390 394 390 L394 448 L306 390 H278 Q216 390 216 328 V266 Q216 204 278 204 Z" fill="#FF6A13" stroke="#FF6A13" stroke-linejoin="round" stroke-width="16"/><path fill="none" stroke="#FFFFFF" stroke-width="36.4" stroke-linecap="round" stroke-linejoin="round" transform="translate(386 302) scale(0.4950) translate(-370 -247)" d="M373 146 V192 M266 192 H474 M426 190 Q404 290 290 348 M316 190 Q352 292 470 336"/></g><g fill="none" stroke="#FFFFFF" stroke-width="17" stroke-linecap="round"><path d="M394 150 L410 104" /><path d="M422 172 L460 148" /></g><g transform="rotate(-6 178 190)"><path d="M126 96 H230 Q294 96 294 160 V220 Q294 284 230 284 H212 L126 342 V284 H126 Q62 284 62 220 V160 Q62 96 126 96 Z" fill="none" stroke="#151518" stroke-width="40" stroke-linejoin="round"/><path d="M126 96 H230 Q294 96 294 160 V220 Q294 284 230 284 H212 L126 342 V284 H126 Q62 284 62 220 V160 Q62 96 126 96 Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-linejoin="round" stroke-width="16"/><path fill="none" stroke="#151518" stroke-width="29" stroke-linecap="round" stroke-linejoin="round" d="M121.92 242.0 L176 138.0 L230.07999999999998 242.0 M142.144 210.8 H209.856"/></g></g>
 </svg>

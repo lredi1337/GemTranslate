@@ -255,7 +255,7 @@ body,#app-root,#dialog-modal{background:var(--bg)!important}
 .mode-option.bg-\[\#1F3760\]{background:var(--bg)!important;box-shadow:var(--in);color:var(--cor2)!important}
 [role=radiogroup]{background:var(--bg)!important;box-shadow:var(--in)}
 .model-option.bg-yx-accent,.tts-option.bg-yx-accent{background:var(--cg)!important;box-shadow:3px 3px 8px var(--lo)}
-#history-sheet,#history-content{background:var(--bg)!important}
+/* фон листа истории задаёт скрипт (var(--bg)): верх во время жеста прозрачный */
 #history-search,#lang-search-input,#dialog-input{background:var(--bg)!important;box-shadow:var(--in)!important;border:0!important;border-radius:22px!important;color:var(--tx)!important}
 .history-tab{border:0!important;box-shadow:var(--up);color:var(--mu)!important;font-weight:800!important}
 .history-tab.bg-\[\#1F3760\]{background:var(--bg)!important;box-shadow:var(--in)!important;color:var(--cor)!important}
@@ -5369,7 +5369,7 @@ ${langHint}
             const ANIM_MS = 300;
             const EASE = 'cubic-bezier(0.2, 0, 0, 1)';
             const GRIP = 28;
-            const SHEET_BG = '#171719';
+            const SHEET_BG = 'var(--bg, #171719)';   // «Пластик» задаёт --bg, у «Классики» его нет
             let p = 0, base = 0, full = 0, animTimer = 0, settled = true;
 
             const mainParts = () => [...els.mainSheet.children];
