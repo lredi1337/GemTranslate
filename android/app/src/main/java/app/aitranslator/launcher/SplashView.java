@@ -6,11 +6,14 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RadialGradient;
-import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.view.View;
 import android.view.animation.AnimationUtils;
+
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * Заставка «Диалог»: два пузыря с иконки переводят друг другу.
@@ -31,9 +34,11 @@ public class SplashView extends View {
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint gap = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint spark = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint ink = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Rect bounds = new Rect();
+    /** Знаки заранее переведены в контуры с центром в (0, 0): контур масштабируется и сдвигается плавно,
+     *  а текст привязывается к пикселям и при покачивании «дрожит» */
+    private final Map<String, Path> glyphs = new HashMap<>();
     private long start = -1;
     private boolean running = true;
 
@@ -50,7 +55,20 @@ public class SplashView extends View {
         spark.setStrokeWidth(17);
         spark.setStrokeCap(Paint.Cap.ROUND);
         spark.setColor(Color.WHITE);
+        Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
         text.setTypeface(Typeface.create("sans-serif-black", Typeface.NORMAL));
+        RectF b = new RectF();
+        for (String[] pair : PAIRS) {
+            for (int i = 0; i < 2; i++) {
+                text.setTextSize(i == 0 ? 124 : 112);
+                Path p = new Path();
+                text.getTextPath(pair[i], 0, pair[i].length(), 0, 0, p);
+                p.computeBounds(b, true);
+                p.offset(-b.centerX(), -b.centerY());
+                glyphs.put(i + pair[i], p);
+            }
+        }
+        ink.setStyle(Paint.Style.FILL);
         glow.setShader(new RadialGradient(276, 286, 230, Color.argb(255, 255, 106, 19), Color.argb(0, 255, 106, 19),
                 Shader.TileMode.CLAMP));
     }
@@ -143,7 +161,7 @@ public class SplashView extends View {
             c.translate(-336, -297);
             fill.setColor(ORANGE);
             c.drawPath(orange, fill);
-            glyph(c, oChar, 388, 300, 112, Color.WHITE, 1, 1);
+            glyph(c, "1" + oChar, 388, 300, Color.WHITE, 1);
             c.restore();
         }
 
@@ -165,15 +183,15 @@ public class SplashView extends View {
         c.drawPath(white, gap);
         fill.setColor(Color.WHITE);
         c.drawPath(white, fill);
-        int ink = BG;
+        int dark = BG;
         if (intro) {
-            glyph(c, cur[0], 178, 190, 124, ink, 1, 1);
+            glyph(c, "0" + cur[0], 178, 190, dark, 1);
         } else if (t < 130) {
             float out = seg(t, 0, 130), s = 1 - 0.6f * easeIn(out);
-            glyph(c, prev[0], 178, 190, 124, withAlpha(ink, 1 - out), s, s);
+            glyph(c, "0" + prev[0], 178, 190, withAlpha(dark, 1 - out), s);
         } else {
             float in = seg(t, 130, 380), s = 0.4f + 0.6f * back(in);
-            glyph(c, cur[0], 178, 190, 124, withAlpha(ink, Math.min(1, in * 3)), s, s);
+            glyph(c, "0" + cur[0], 178, 190, withAlpha(dark, Math.min(1, in * 3)), s);
         }
         c.restore();
         c.restore();
@@ -190,15 +208,14 @@ public class SplashView extends View {
     }
 
     /** Знак по центру настоящих границ — одинаково ровно для латиницы, кириллицы, иероглифов и арабского */
-    private void glyph(Canvas c, String ch, float cx, float cy, float size, int color, float sx, float sy) {
-        if ((color >>> 24) == 0 || sx == 0) return;
-        text.setTextSize(size);
-        text.setColor(color);
-        text.getTextBounds(ch, 0, ch.length(), bounds);
+    private void glyph(Canvas c, String key, float cx, float cy, int color, float s) {
+        Path p = glyphs.get(key);
+        if (p == null || (color >>> 24) == 0 || s == 0) return;
+        ink.setColor(color);
         c.save();
         c.translate(cx, cy);
-        c.scale(sx, sy);
-        c.drawText(ch, -bounds.exactCenterX(), -bounds.exactCenterY(), text);
+        c.scale(s, s);
+        c.drawPath(p, ink);
         c.restore();
     }
 }
