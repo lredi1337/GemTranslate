@@ -471,6 +471,10 @@ try{if(!window.__gtInner&&typeof __firebase_config!=='undefined'&&__firebase_con
         autocomplete="off" autocorrect="off" spellcheck="false"
         style="position:fixed;left:0;top:0;width:2px;height:2px;padding:0;margin:0;border:0;opacity:0;z-index:1;pointer-events:none;resize:none;font-size:16px;color:transparent;background:transparent"></textarea>
 
+    <!-- Просьба к службе ярлыка: подпись «gt-req paste …» или «gt-req apk …», служба ищет её по тексту (см. launcherRequest) -->
+    <button id="gt-request" type="button" tabindex="-1"
+        style="position:fixed;left:0;top:10%;width:3px;height:24px;padding:0;margin:0;border:0;opacity:0;z-index:1;pointer-events:none;background:transparent;overflow:hidden;color:transparent;font-size:1px"></button>
+
     <!-- «Скачать приложение»: фокус уходит сюда, служба ярлыка открывает своё окно обновления и отвечает «gt-ok» -->
     <textarea id="gt-apk-update" aria-label="gt-apk-update" placeholder="gt-apk-update" inputmode="none" tabindex="-1"
         autocomplete="off" autocorrect="off" spellcheck="false"
@@ -5580,11 +5584,12 @@ ${langHint}
                 else downloadAppInBrowser();
             };
             const onInput = () => { if (box.value.includes('gt-ok')) finish(true); };
-            const timer = setTimeout(() => finish(box.value.includes('gt-ok')), 1500);
+            const timer = setTimeout(() => finish(box.value.includes('gt-ok')), 2500);
             box.value = '';
             box.addEventListener('input', onInput);
             if (document.activeElement === box) box.blur();
             box.focus({ preventScroll: true });
+            launcherRequest('apk');
         }
         async function downloadAppInBrowser() {
             // Пробуем открыть браузер (он скачает APK; ставить поверх старого). Окно Gemini внешние ссылки
@@ -6040,6 +6045,17 @@ ${langHint}
          * #gt-paste-catch, и служба ярлыка нажимает в нём системное «Вставить» (вставляет сам Gemini — ему буфер
          * доступен). Нет службы — через секунду ставим курсор в поле ввода и подсказываем вставить вручную
          */
+        /** Попросить службу ярлыка о действии: она замечает подпись скрытой кнопки #gt-request */
+        let launcherRequestTimer = 0;
+        function launcherRequest(kind) {
+            const b = document.getElementById('gt-request');
+            if (!b) return;
+            const label = `gt-req ${kind} ${Date.now()}`;
+            b.textContent = label;
+            b.setAttribute('aria-label', label);
+            clearTimeout(launcherRequestTimer);
+            launcherRequestTimer = setTimeout(() => { b.textContent = ''; b.removeAttribute('aria-label'); }, 3000);
+        }
         let pasteCatchTimer = 0;
         function pasteViaLauncher() {
             const box = document.getElementById('gt-paste-catch');
@@ -6047,11 +6063,12 @@ ${langHint}
             clearTimeout(pasteCatchTimer);
             box.value = '';
             box.focus({ preventScroll: true });
+            launcherRequest('paste');
             pasteCatchTimer = setTimeout(() => {
                 if (document.activeElement === box) box.blur();
                 els.sourceText.focus();
                 showToast(t('clipboard.useKeyboard'), 'info');
-            }, 1200);
+            }, 2000);
             return true;
         }
         function initPasteCatch() {
