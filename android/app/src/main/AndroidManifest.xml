@@ -37,7 +37,7 @@
             android:name=".SetupActivity"
             android:exported="false"
             android:label="@string/setup_title"
-            android:theme="@android:style/Theme.DeviceDefault"
+            android:theme="@android:style/Theme.Material.NoActionBar"
             android:windowSoftInputMode="adjustResize" />
 
         <service
