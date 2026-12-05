@@ -211,8 +211,8 @@
 .st-title{font-size:12.5px;letter-spacing:.06em;text-transform:uppercase;color:#9AA0A6;font-weight:600;padding:0 4px 10px}
 .st-row{min-height:52px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 4px;width:100%;text-align:left;color:#E3E3E3;font-size:16px}
 .st-row small{display:block;font-size:13px;color:#9AA0A6;margin-top:2px;line-height:1.3}
-#st-update-row[data-state=found]>span>span{color:#FF8A50;font-weight:700}
-#st-update-row[data-state=checking] svg,#st-update-row[data-state=installing] svg{animation:st-spin .9s linear infinite}
+#st-update-row[data-found]>span>span,.st-upd-action>span>span{color:#FF8A50;font-weight:700}
+#st-update-row[data-state=checking] svg,.st-upd-action[data-busy] svg{animation:st-spin .9s linear infinite}
 @keyframes st-spin{to{transform:rotate(360deg)}}
 .st-row .grid{min-width:190px}
 #settings-body [role=radiogroup]{margin:0}
@@ -649,6 +649,8 @@ try{if(!window.__gtInner&&+localStorage.getItem('gt.update.build')>APP_BUILD&&+(
                 <div class="st-group">
                     <div class="st-title" data-i18n="upd.title">Обновления</div>
                     <button type="button" class="st-row" id="st-update-row" data-state="idle"><span><span id="st-update-label" data-i18n="upd.check">Проверить обновления</span><small id="st-update-hint"></small></span><svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg></button>
+                    <button type="button" class="st-row st-upd-action hidden" id="st-upd-canvas"><span><span data-i18n="upd.canvas">Обновить Canvas</span><small id="st-upd-canvas-hint"></small></span><svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg></button>
+                    <button type="button" class="st-row st-upd-action hidden" id="st-upd-app"><span><span data-i18n="upd.app">Скачать приложение</span><small id="st-upd-app-hint"></small></span><svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg></button>
                 </div>
             </div>
         </div>
@@ -1092,9 +1094,10 @@ try{if(!window.__gtInner&&+localStorage.getItem('gt.update.build')>APP_BUILD&&+(
          * трижды подряд не дошла до конца запуска, она удаляется и снова работает встроенная */
         const UPDATE_KEYS = { build: 'gt.update.build', code: 'gt.update.code', tries: 'gt.update.tries', ok: 'gt.update.ok' };
         const UPDATE_SOURCES = [
-            'https://raw.githubusercontent.com/lredi1337/GemTranslate/main/dist/',
-            'https://cdn.jsdelivr.net/gh/lredi1337/GemTranslate@main/dist/'
+            'https://raw.githubusercontent.com/lredi1337/GemTranslate/main/',
+            'https://cdn.jsdelivr.net/gh/lredi1337/GemTranslate@main/'
         ];
+        const APK_URL = 'https://github.com/lredi1337/GemTranslate/releases/latest/download/Translator.apk';
         function dropUpdate() {
             try { Object.values(UPDATE_KEYS).forEach(k => localStorage.removeItem(k)); } catch {}
         }
@@ -1665,9 +1668,11 @@ try{if(!window.__gtInner&&+localStorage.getItem('gt.update.build')>APP_BUILD&&+(
                 'close': 'Закрыть', 'send': 'Отправить', 'clear': 'Очистить', 'copy': 'Копировать', 'copied': 'Скопировано',
                 'delete': 'Удалить', 'cancel': 'Отмена', 'retry': 'Повторить', 'rec.busy': 'Секунду — распознаю прошлую запись', 'toTranslation': 'К переводу', 'undo': 'Отменить', 'history.deleted': 'Запись удалена', 'voice.failed': '🎤 Запись не обработана: {error}', 'voice.retrying': '🎤 Отправляю запись ещё раз…', 'voice.willRetry': ' Отправлю сам, когда появится интернет.', 'all': 'Все', 'history': 'История',
                 'original': 'Оригинал', 'translation': 'Перевод', 'translating': 'Перевод...', 'auto': 'Авто',
-                'upd.title': 'Обновления', 'upd.check': 'Проверить обновления', 'upd.checking': 'Проверяю…', 'upd.latest': 'Установлена последняя версия',
-                'upd.install': 'Установить обновление', 'upd.installing': 'Загружаю обновление…', 'upd.version': 'Версия от {date}', 'upd.dev': 'Версия для разработки',
-                'upd.found': 'Новая версия от {date}', 'upd.failed': 'Не удалось связаться с GitHub. Попробуйте позже', 'upd.bad': 'Обновление ещё выкладывается. Попробуйте через минуту',
+                'upd.title': 'Обновления', 'upd.check': 'Проверить обновления', 'upd.checking': 'Проверяю…', 'upd.latest': 'Установлена последняя версия переводчика',
+                'upd.foundBoth': 'Есть обновления для Canvas и приложения', 'upd.foundCanvas': 'Есть обновление для Canvas', 'upd.foundApp': 'Есть обновление для приложения',
+                'upd.canvas': 'Обновить Canvas', 'upd.canvasHint': 'Версия от {date}', 'upd.installing': 'Загружаю обновление…',
+                'upd.app': 'Скачать приложение', 'upd.appHint': 'Версия {version}, установите поверх старой', 'upd.appStarted': 'Скачивание APK откроется в браузере',
+                'upd.version': 'Canvas от {date}', 'upd.dev': 'Версия для разработки', 'upd.failed': 'Не удалось связаться с GitHub. Попробуйте позже', 'upd.bad': 'Обновление ещё выкладывается. Попробуйте через минуту',
                 'upd.done': 'Обновлено. Перезапускаю…',
                 'settings': 'Настройки', 'set.theme': 'Оформление', 'set.plastic': 'Пластик', 'set.classic': 'Классика', 'set.slow': 'Медленная речь', 'set.slowHint': 'Озвучка перевода в 0,7 раза медленнее', 'set.showUnder': 'Показывать под переводом', 'set.detected': 'Определённый язык', 'set.detectedHint': '«Определен: Русский»', 'set.speed': 'Модель и время ответа', 'set.voice': 'Размер записи голоса', 'set.voiceHint': '«Голос: сжатый, 6 КБ вместо 78 КБ»', 'set.historyHint': 'Или потяните главный экран вниз',
                 'detectLang': 'Определить язык', 'detected': 'Определен: {lang}', 'didYouMean': 'Возможно, вы имели в виду:', 'recent': 'Недавние',
@@ -1745,9 +1750,11 @@ try{if(!window.__gtInner&&+localStorage.getItem('gt.update.build')>APP_BUILD&&+(
                 'close': 'Close', 'send': 'Send', 'clear': 'Clear', 'copy': 'Copy', 'copied': 'Copied',
                 'delete': 'Delete', 'cancel': 'Cancel', 'retry': 'Retry', 'rec.busy': 'One moment — still recognizing the last recording', 'toTranslation': 'To translation', 'undo': 'Undo', 'history.deleted': 'Entry deleted', 'voice.failed': '🎤 Recording not processed: {error}', 'voice.retrying': '🎤 Sending the recording again…', 'voice.willRetry': ' It will be sent once you are back online.', 'all': 'All', 'history': 'History',
                 'original': 'Original', 'translation': 'Translation', 'translating': 'Translating…', 'auto': 'Auto',
-                'upd.title': 'Updates', 'upd.check': 'Check for updates', 'upd.checking': 'Checking…', 'upd.latest': 'You have the latest version',
-                'upd.install': 'Install update', 'upd.installing': 'Downloading update…', 'upd.version': 'Version from {date}', 'upd.dev': 'Development version',
-                'upd.found': 'New version from {date}', 'upd.failed': "Couldn't reach GitHub. Try again later", 'upd.bad': 'The update is still being published. Try again in a minute',
+                'upd.title': 'Updates', 'upd.check': 'Check for updates', 'upd.checking': 'Checking…', 'upd.latest': 'You have the latest version of the translator',
+                'upd.foundBoth': 'Updates for Canvas and the app', 'upd.foundCanvas': 'Canvas update available', 'upd.foundApp': 'App update available',
+                'upd.canvas': 'Update Canvas', 'upd.canvasHint': 'Version from {date}', 'upd.installing': 'Downloading update…',
+                'upd.app': 'Download the app', 'upd.appHint': 'Version {version}, install over the old one', 'upd.appStarted': 'The APK download will open in the browser',
+                'upd.version': 'Canvas from {date}', 'upd.dev': 'Development version', 'upd.failed': "Couldn't reach GitHub. Try again later", 'upd.bad': 'The update is still being published. Try again in a minute',
                 'upd.done': 'Updated. Restarting…',
                 'settings': 'Settings', 'set.theme': 'Appearance', 'set.plastic': 'Plastic', 'set.classic': 'Classic', 'set.slow': 'Slow speech', 'set.slowHint': 'Read translations 0.7× slower', 'set.showUnder': 'Show under translation', 'set.detected': 'Detected language', 'set.detectedHint': '“Detected: Russian”', 'set.speed': 'Model and response time', 'set.voice': 'Voice recording size', 'set.voiceHint': '“Voice: compressed, 6 KB instead of 78 KB”', 'set.historyHint': 'Or pull the main screen down',
                 'detectLang': 'Detect language', 'detected': 'Detected: {lang}', 'didYouMean': 'Did you mean:', 'recent': 'Recent',
@@ -4054,6 +4061,7 @@ ${sourceRule}
             setWarmUpLabel(result);
             warmUpBusy = false;
         }
+        document.getElementById('perm-warmup')?.addEventListener('click', noteApkTap);
         document.getElementById('perm-warmup')?.addEventListener('click', warmUpPermissions);
         setWarmUpLabel('Подготовить микрофон и камеру'); // теперь касание сработает — показываем кнопку ярлыку
         // Подпись кнопки — для ярлыка-приложения на русском телефоне; остальным она не нужна и не должна звучать
@@ -5382,22 +5390,46 @@ ${langHint}
         }
 
         /* ---------- Обновления (см. UPDATE_KEYS в начале скрипта) ---------- */
-        const upd = { state: 'idle', remote: null };
+        const upd = { state: 'idle', canvas: null, app: null, installing: false };
         function buildDate(build) {
             try { return new Date(build).toLocaleString(UI_LOCALE, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); }
             catch { return new Date(build).toISOString().slice(0, 16).replace('T', ' '); }
         }
+        /* Версию приложения-ярлыка Canvas узнаёт по касанию: ярлык при запуске касается невидимой полоски
+         * #perm-warmup на высоте, которая кодирует его versionCode (32 полосы: versionCode % 31, средняя полоса
+         * пропущена). Касание точно в середину — ярлык старый, без этой метки. Знаем только остаток от деления,
+         * этого хватает, чтобы сравнить с последней версией */
+        const APK_KEY = 'gt.apk.code';
+        const APK_BANDS = 32, APK_MID = 16;
+        function apkSlot(code) { const k = code % (APK_BANDS - 1); return k < APK_MID ? k : k + 1; }
+        function noteApkTap(e) {
+            if (!e.isTrusted || !e.clientY) return;
+            const r = e.currentTarget.getBoundingClientRect();
+            if (r.height < 40) return;
+            const band = Math.max(0, Math.min(APK_BANDS - 1, Math.floor((e.clientY - r.top) / r.height * APK_BANDS)));
+            try { localStorage.setItem(APK_KEY, String(band)); } catch {}
+        }
         function renderUpdateRow() {
             const row = document.getElementById('st-update-row');
             if (!row) return;
+            const { canvas, app } = upd;
             row.dataset.state = upd.state;
-            const label = { idle: 'upd.check', checking: 'upd.checking', latest: 'upd.latest', found: 'upd.install', installing: 'upd.installing' }[upd.state];
+            if (upd.state === 'done' && (canvas || app)) row.dataset.found = '1'; else delete row.dataset.found;
+            const label = upd.state === 'checking' ? 'upd.checking'
+                : upd.state !== 'done' ? 'upd.check'
+                : canvas && app ? 'upd.foundBoth' : canvas ? 'upd.foundCanvas' : app ? 'upd.foundApp' : 'upd.latest';
             document.getElementById('st-update-label').textContent = t(label);
-            document.getElementById('st-update-hint').textContent = upd.state === 'found' || upd.state === 'installing'
-                ? t('upd.found', { date: buildDate(upd.remote.build) })
-                : APP_BUILD ? t('upd.version', { date: buildDate(APP_BUILD) }) : t('upd.dev');
+            document.getElementById('st-update-hint').textContent =
+                APP_BUILD ? t('upd.version', { date: buildDate(APP_BUILD) }) : t('upd.dev');
+            const c = document.getElementById('st-upd-canvas'), a = document.getElementById('st-upd-app');
+            c.classList.toggle('hidden', !(upd.state === 'done' && canvas));
+            a.classList.toggle('hidden', !(upd.state === 'done' && app));
+            if (upd.installing) c.dataset.busy = '1'; else delete c.dataset.busy;
+            c.querySelector('span>span').textContent = t(upd.installing ? 'upd.installing' : 'upd.canvas');
+            if (canvas) document.getElementById('st-upd-canvas-hint').textContent = t('upd.canvasHint', { date: buildDate(canvas.build) });
+            if (app) document.getElementById('st-upd-app-hint').textContent = t('upd.appHint', { version: app.name });
         }
-        /** Файл из папки dist на GitHub: сначала напрямую, если не вышло — через jsDelivr */
+        /** Файл из репозитория (ветка main): сначала напрямую с GitHub, если не вышло — через jsDelivr */
         async function fetchUpdateFile(name, asText) {
             for (const base of UPDATE_SOURCES) {
                 const ctrl = new AbortController();
@@ -5409,28 +5441,40 @@ ${langHint}
             }
             throw new Error('unreachable');
         }
-        async function onUpdateRow() {
-            if (upd.state === 'checking' || upd.state === 'installing') return;
-            if (upd.state !== 'found') {
-                upd.state = 'checking'; renderUpdateRow();
-                try {
-                    const v = await fetchUpdateFile('version.json');
-                    upd.remote = v;
-                    upd.state = +v.build > APP_BUILD ? 'found' : 'latest';
-                } catch {
-                    upd.state = 'idle';
-                    showToast(t('upd.failed'), 'error');
-                }
-                renderUpdateRow();
+        /** Одна проверка на всё: Canvas (dist/version.json) и приложение-ярлык (versionCode в build.gradle) */
+        async function checkUpdates() {
+            if (upd.state === 'checking' || upd.installing) return;
+            upd.state = 'checking'; renderUpdateRow();
+            const [v, gradle] = await Promise.allSettled([
+                fetchUpdateFile('dist/version.json'),
+                fetchUpdateFile('android/app/build.gradle', true)
+            ]);
+            if (v.status === 'rejected') {
+                upd.state = 'idle'; renderUpdateRow();
+                showToast(t('upd.failed'), 'error');
                 return;
             }
-            upd.state = 'installing'; renderUpdateRow();
+            upd.canvas = +v.value.build > APP_BUILD ? { build: +v.value.build } : null;
+            upd.app = null;
+            let tapped = null;
+            try { tapped = localStorage.getItem(APK_KEY); } catch {}
+            // Приложение сравниваем, только если переводчик запускали ярлыком (иначе версия ярлыка неизвестна)
+            if (tapped != null && gradle.status === 'fulfilled') {
+                const code = +(gradle.value.match(/versionCode\s+(\d+)/) || [])[1];
+                const name = (gradle.value.match(/versionName\s+['"]([^'"]+)['"]/) || [])[1] || String(code);
+                if (code && (+tapped === APK_MID || +tapped !== apkSlot(code))) upd.app = { code, name };
+            }
+            upd.state = 'done'; renderUpdateRow();
+        }
+        async function installCanvasUpdate() {
+            if (upd.installing || !upd.canvas) return;
+            upd.installing = true; renderUpdateRow();
             try {
-                const code = await fetchUpdateFile('translator-canvas.html', true);
+                const code = await fetchUpdateFile('dist/translator-canvas.html', true);
                 const m = code.match(/\bAPP_BUILD\s*=\s*(\d+)/);
                 // Файл должен быть ровно той сборки, что в version.json (зеркало могло ещё не обновиться)
-                if (!m || +m[1] !== +upd.remote.build || !/const apiKey\s*=\s*""/.test(code)) {
-                    upd.state = 'found'; renderUpdateRow();
+                if (!m || +m[1] !== upd.canvas.build || !/const apiKey\s*=\s*""/.test(code)) {
+                    upd.installing = false; renderUpdateRow();
                     showToast(t('upd.bad'), 'error');
                     return;
                 }
@@ -5448,9 +5492,20 @@ ${langHint}
                 }, 700);
             } catch {
                 dropUpdate();
-                upd.state = 'found'; renderUpdateRow();
+                upd.installing = false; renderUpdateRow();
                 showToast(t('upd.failed'), 'error');
             }
+        }
+        function downloadApp() {
+            // Откроется браузер и скачает APK; установить его — поверх старого
+            let w = null;
+            try { w = window.open(APK_URL, '_blank', 'noopener'); } catch {}
+            if (!w) {
+                const a = document.createElement('a');
+                a.href = APK_URL; a.target = '_blank'; a.rel = 'noopener';
+                document.body.appendChild(a); a.click(); a.remove();
+            }
+            showToast(t('upd.appStarted'), 'info');
         }
         function openSettings() {
             renderSettings();
@@ -5477,7 +5532,9 @@ ${langHint}
             }));
             document.getElementById('st-slow-row').addEventListener('click', () => { toggleSlowSpeech(); renderSettings(); });
             document.getElementById('settings-history').addEventListener('click', () => { closeSettings(); openHistoryModal(); });
-            document.getElementById('st-update-row').addEventListener('click', onUpdateRow);
+            document.getElementById('st-update-row').addEventListener('click', checkUpdates);
+            document.getElementById('st-upd-canvas').addEventListener('click', installCanvasUpdate);
+            document.getElementById('st-upd-app').addEventListener('click', downloadApp);
         }
 
         /* ---------- «Показать собеседнику» ---------- */

@@ -702,8 +702,12 @@ public class AutoClickService extends AccessibilityService {
         if (warm != null) warm.getBoundsInScreen(r);
         float x, y;
         if (!r.isEmpty() && r.height() > 10) {
+            // Высота касания сообщает переводчику версию ярлыка (для «Настройки → Обновления»):
+            // 32 полосы, номер полосы = versionCode % 31, средняя (16) пропущена — она значит «старый ярлык»
+            int k = apkVersionCode() % 31;
+            int band = k < 16 ? k : k + 1;
             x = r.exactCenterX();
-            y = r.exactCenterY();
+            y = r.top + r.height() * (band + 0.5f) / 32f;
         } else {
             Rect web = null;
             for (AccessibilityNodeInfo root : roots) {
@@ -716,6 +720,15 @@ public class AutoClickService extends AccessibilityService {
             y = web.exactCenterY();
         }
         return tapAt(x, y);
+    }
+
+    @SuppressWarnings("deprecation")
+    private int apkVersionCode() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+        } catch (Exception e) {
+            return 0;
+        }
     }
 
     private Rect largestWebView(AccessibilityNodeInfo n, int depth) {
