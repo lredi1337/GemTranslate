@@ -37,6 +37,7 @@ public class SetupActivity extends Activity {
     private TextView autoToggleStatus;
     private TextView lastRun;
     private TextView seenList;
+    private TextView lastRequest;
     /** Куда добавляются элементы: текущая карточка */
     private LinearLayout box;
 
@@ -160,6 +161,10 @@ public class SetupActivity extends Activity {
         card(page, "4", "Последний запуск");
         lastRun = text("");
         lastRun.setTextColor(TEXT);
+        label("Кнопки переводчика «Вставить» и «Скачать приложение»");
+        lastRequest = text("");
+        note("Эти кнопки работают через службу, поэтому она должна быть включена постоянно. "
+                + "В режиме «Служба только на время запуска» после запуска её нет.");
         label("Что служба видела (кнопки и подписи в Gemini)");
         seenList = code("");
 
@@ -211,6 +216,7 @@ public class SetupActivity extends Activity {
         String seen = p.getString(Prefs.SEEN, "");
         lastRun.setText(p.getString(Prefs.LAST_RESULT, "Ещё не запускали"));
         seenList.setText(seen.isEmpty() ? "—" : seen);
+        lastRequest.setText(p.getString(Prefs.LAST_REQUEST, "Служба ещё не получала таких запросов"));
     }
 
     private boolean save() {
