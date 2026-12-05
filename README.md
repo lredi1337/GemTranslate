@@ -227,7 +227,8 @@ android/                    — ярлык: LaunchActivity, AutoClickService (н
 .github/workflows/          — сборка APK и релиз (Translator.apk + translator-canvas.txt)
 ```
 
-- После правок `index.html`: `cd tools && npm install && npm run css && npm run canvas`.
+- После правок `index.html`: `cd tools && npm install && npm run css && npm run canvas`. Сборка вписывает свой номер
+  и в `index.html` (`APP_BUILD`): вставленная вручную версия знает, что она последняя, и не предлагает обновиться.
 - Обновление без перевставки кода: «Настройки → Обновления» скачивает `dist/translator-canvas.html` из `main`
   (GitHub, запасной путь — jsDelivr), сохраняет в памяти окна и дальше запускает её вместо встроенной сборки.
   При обычном запуске сеть не используется. Сборка, трижды не дошедшая до конца запуска, удаляется сама.

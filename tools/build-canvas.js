@@ -11,7 +11,11 @@ const OUT_DIR = path.join(__dirname, '..', 'dist');
 const OUT = path.join(OUT_DIR, 'translator-canvas.html');
 
 (async () => {
-    let html = fs.readFileSync(SRC, 'utf8');
+    // В index.html номер прошлой сборки уже вписан (см. ниже): для сборки и хэша возвращаем 0
+    const srcBuildLine = /\bvar APP_BUILD = \d+;/;
+    const src = fs.readFileSync(SRC, 'utf8');
+    if ((src.match(new RegExp(srcBuildLine, 'g')) || []).length !== 1) throw new Error('Не нашёл var APP_BUILD = … (ровно один раз) в index.html');
+    let html = src.replace(srcBuildLine, 'var APP_BUILD = 0;');
     // Встроенные стили (~30 КБ) заменяем загрузкой Tailwind с CDN, как в ранних версиях: так файл заметно короче
     // и Gemini воспроизводит его целиком. Запуск чуть медленнее, зато Canvas собирается без потерь
     const config = require('./tailwind.config.js');
@@ -44,6 +48,10 @@ const OUT = path.join(OUT_DIR, 'translator-canvas.html');
     fs.mkdirSync(OUT_DIR, { recursive: true });
     fs.writeFileSync(OUT, out);
     fs.writeFileSync(VERSION, JSON.stringify({ build, hash, date: new Date(build).toISOString() }, null, 2) + '\n');
+    // Тот же номер — в index.html: его вставляют в Canvas вручную (основной способ установки), и без номера
+    // он считал себя «версией для разработки», а «Проверить обновления» предлагало ту же самую сборку
+    const stamped = src.replace(srcBuildLine, `var APP_BUILD = ${build};`);
+    if (stamped !== src) fs.writeFileSync(SRC, stamped);
     console.log(`сборка ${build} (${new Date(build).toISOString()})${build === prev.build ? ', код не менялся' : ''}`);
     const cyr = (out.match(/[а-яёА-ЯЁ]/g) || []).length;
     const tokens = Math.round((out.length - cyr) / 4 + cyr / 2);
