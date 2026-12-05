@@ -94,24 +94,39 @@ public class AutoClickService extends AccessibilityService {
      */
     private void pasteIfRequested(AccessibilityEvent event) {
         AccessibilityNodeInfo n = event.getSource();
-        if (!isPasteTarget(n)) {
+        if (!isMarked(n, PASTE_MARK) && !isMarked(n, APK_MARK)) {
             AccessibilityNodeInfo root = getRootInActiveWindow();
             n = root == null ? null : root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
-            if (!isPasteTarget(n)) return;
         }
         long now = System.currentTimeMillis();
-        if (now - lastPasteAt < 600) return;
-        lastPasteAt = now;
-        n.performAction(AccessibilityNodeInfo.ACTION_PASTE);
+        if (isMarked(n, PASTE_MARK)) {
+            if (now - lastPasteAt < 600) return;
+            lastPasteAt = now;
+            n.performAction(AccessibilityNodeInfo.ACTION_PASTE);
+        } else if (isMarked(n, APK_MARK)) {
+            if (now - lastApkAt < 1500) return;
+            lastApkAt = now;
+            // Отвечаем переводчику, что запрос принят: иначе он откроет ссылку в браузере по-старому
+            android.os.Bundle args = new android.os.Bundle();
+            args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "gt-ok");
+            n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
+            startActivity(new android.content.Intent(this, UpdateActivity.class)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+        }
     }
 
-    private static boolean isPasteTarget(AccessibilityNodeInfo n) {
+    /** Скрытое поле «Скачать приложение»: в него уходит фокус, служба открывает окно обновления ярлыка */
+    private static final String APK_MARK = "gt-apk-update";
+    private long lastApkAt;
+
+    private static boolean isMarked(AccessibilityNodeInfo n, String mark) {
         if (n == null || !n.isEditable()) return false;
-        return has(n.getViewIdResourceName()) || has(n.getHintText()) || has(n.getContentDescription()) || has(n.getText());
+        return has(n.getViewIdResourceName(), mark) || has(n.getHintText(), mark)
+                || has(n.getContentDescription(), mark);
     }
 
-    private static boolean has(CharSequence s) {
-        return s != null && s.toString().contains(PASTE_MARK);
+    private static boolean has(CharSequence s, String mark) {
+        return s != null && s.toString().contains(mark);
     }
 
     @Override

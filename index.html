@@ -471,6 +471,11 @@ try{if(!window.__gtInner&&typeof __firebase_config!=='undefined'&&__firebase_con
         autocomplete="off" autocorrect="off" spellcheck="false"
         style="position:fixed;left:0;top:0;width:2px;height:2px;padding:0;margin:0;border:0;opacity:0;z-index:1;pointer-events:none;resize:none;font-size:16px;color:transparent;background:transparent"></textarea>
 
+    <!-- «Скачать приложение»: фокус уходит сюда, служба ярлыка открывает своё окно обновления и отвечает «gt-ok» -->
+    <textarea id="gt-apk-update" aria-label="gt-apk-update" placeholder="gt-apk-update" inputmode="none" tabindex="-1"
+        autocomplete="off" autocorrect="off" spellcheck="false"
+        style="position:fixed;left:0;top:0;width:2px;height:2px;padding:0;margin:0;border:0;opacity:0;z-index:1;pointer-events:none;resize:none;font-size:16px;color:transparent;background:transparent"></textarea>
+
     <div id="toast" role="status" aria-live="polite" class="fixed top-20 left-1/2 -translate-x-1/2 z-[60] transform -translate-y-6 opacity-0 transition-all duration-200 pointer-events-none flex items-center gap-2 bg-[#2B2D31] border border-[#3A3D42] text-white px-3.5 py-2 rounded-full shadow-2xl text-xs font-medium whitespace-nowrap max-w-[92vw]">
         <span id="toast-icon" class="w-2 h-2 rounded-full bg-blue-400 inline-block shrink-0"></span>
         <span id="toast-message" class="truncate"></span>
@@ -1729,7 +1734,7 @@ try{if(!window.__gtInner&&typeof __firebase_config!=='undefined'&&__firebase_con
                 'upd.title': 'Обновления', 'upd.check': 'Проверить обновления', 'upd.checking': 'Проверяю…', 'upd.latest': 'Установлена последняя версия переводчика',
                 'upd.foundBoth': 'Есть обновления для Canvas и приложения', 'upd.foundCanvas': 'Есть обновление для Canvas', 'upd.foundApp': 'Есть обновление для приложения',
                 'upd.canvas': 'Обновить Canvas', 'upd.canvasHint': 'Версия от {date}', 'upd.installing': 'Загружаю обновление…',
-                'upd.app': 'Скачать приложение', 'upd.appHint': 'Версия {version}, установите поверх старой', 'upd.appStarted': 'Скачивание APK откроется в браузере', 'upd.appCopied': 'Ссылка на APK скопирована: если браузер не открылся, вставьте её в Chrome',
+                'upd.appLauncher': 'Обновление скачивается в окне ярлыка', 'upd.app': 'Скачать приложение', 'upd.appHint': 'Версия {version}, установите поверх старой', 'upd.appStarted': 'Скачивание APK откроется в браузере', 'upd.appCopied': 'Ссылка на APK скопирована: если браузер не открылся, вставьте её в Chrome',
                 'upd.version': 'Canvas от {date}', 'upd.dev': 'Версия для разработки', 'upd.failed': 'Не удалось связаться с GitHub. Попробуйте позже', 'upd.bad': 'Обновление ещё выкладывается. Попробуйте через минуту',
                 'upd.done': 'Обновлено. Перезапускаю…', 'upd.noCloud': 'Обновлено до перезапуска: хранилище Canvas недоступно',
                 'settings': 'Настройки', 'set.theme': 'Оформление', 'set.plastic': 'Пластик', 'set.classic': 'Классика', 'set.slow': 'Медленная речь', 'set.slowHint': 'Озвучка перевода в 0,7 раза медленнее', 'set.showUnder': 'Показывать под переводом', 'set.detected': 'Определённый язык', 'set.detectedHint': '«Определен: Русский»', 'set.speed': 'Модель и время ответа', 'set.voice': 'Размер записи голоса', 'set.voiceHint': '«Голос: сжатый, 6 КБ вместо 78 КБ»', 'set.historyHint': 'Или потяните главный экран вниз', 'set.toasts': 'Подсказки сверху', 'set.toastsHint': 'Всплывающие сообщения о том, что произошло. Ошибки и «Отменить» видны всегда',
@@ -1811,7 +1816,7 @@ try{if(!window.__gtInner&&typeof __firebase_config!=='undefined'&&__firebase_con
                 'upd.title': 'Updates', 'upd.check': 'Check for updates', 'upd.checking': 'Checking…', 'upd.latest': 'You have the latest version of the translator',
                 'upd.foundBoth': 'Updates for Canvas and the app', 'upd.foundCanvas': 'Canvas update available', 'upd.foundApp': 'App update available',
                 'upd.canvas': 'Update Canvas', 'upd.canvasHint': 'Version from {date}', 'upd.installing': 'Downloading update…',
-                'upd.app': 'Download the app', 'upd.appHint': 'Version {version}, install over the old one', 'upd.appStarted': 'The APK download will open in the browser', 'upd.appCopied': "APK link copied: if the browser didn't open, paste it into Chrome",
+                'upd.appLauncher': 'The update is downloading in the launcher window', 'upd.app': 'Download the app', 'upd.appHint': 'Version {version}, install over the old one', 'upd.appStarted': 'The APK download will open in the browser', 'upd.appCopied': "APK link copied: if the browser didn't open, paste it into Chrome",
                 'upd.version': 'Canvas from {date}', 'upd.dev': 'Development version', 'upd.failed': "Couldn't reach GitHub. Try again later", 'upd.bad': 'The update is still being published. Try again in a minute',
                 'upd.done': 'Updated. Restarting…', 'upd.noCloud': 'Updated until restart: Canvas storage is unavailable',
                 'settings': 'Settings', 'set.theme': 'Appearance', 'set.plastic': 'Plastic', 'set.classic': 'Classic', 'set.slow': 'Slow speech', 'set.slowHint': 'Read translations 0.7× slower', 'set.showUnder': 'Show under translation', 'set.detected': 'Detected language', 'set.detectedHint': '“Detected: Russian”', 'set.speed': 'Model and response time', 'set.voice': 'Voice recording size', 'set.voiceHint': '“Voice: compressed, 6 KB instead of 78 KB”', 'set.historyHint': 'Or pull the main screen down', 'set.toasts': 'Pop-up hints', 'set.toastsHint': 'Short messages about what just happened. Errors and “Undo” are always shown',
@@ -5554,7 +5559,34 @@ ${langHint}
                 showToast(t('upd.failed'), 'error');
             }
         }
-        async function downloadApp() {
+        /**
+         * Ярлык сам скачивает и ставит обновление: фокус уходит в скрытое поле #gt-apk-update, служба ярлыка
+         * открывает окно «Обновление переводчика» и пишет в поле «gt-ok». Ответа нет (служба выключена) — по-старому
+         */
+        function downloadApp() {
+            const box = document.getElementById('gt-apk-update');
+            let tapped = null;
+            try { tapped = localStorage.getItem(APK_KEY); } catch {}
+            if (!box || tapped == null) return downloadAppInBrowser();
+            let done = false;
+            const finish = (ok) => {
+                if (done) return;
+                done = true;
+                clearTimeout(timer);
+                box.removeEventListener('input', onInput);
+                box.value = '';
+                if (document.activeElement === box) box.blur();
+                if (ok) showToast(t('upd.appLauncher'), 'info');
+                else downloadAppInBrowser();
+            };
+            const onInput = () => { if (box.value.includes('gt-ok')) finish(true); };
+            const timer = setTimeout(() => finish(box.value.includes('gt-ok')), 1500);
+            box.value = '';
+            box.addEventListener('input', onInput);
+            if (document.activeElement === box) box.blur();
+            box.focus({ preventScroll: true });
+        }
+        async function downloadAppInBrowser() {
             // Пробуем открыть браузер (он скачает APK; ставить поверх старого). Окно Gemini внешние ссылки
             // часто не пропускает, а узнать, открылось ли, нельзя, поэтому ссылку всегда кладём в буфер обмена.
             // Надёжный путь — в самом ярлыке: долгое нажатие на иконку → «Настройки» → «Скачать новую версию»

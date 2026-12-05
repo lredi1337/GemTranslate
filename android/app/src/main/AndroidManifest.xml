@@ -6,6 +6,10 @@
          и выключает после: остальное время её нет, и банки/платёжные приложения не ругаются -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
 
+    <!-- Обновление без браузера: скачать Translator.apk и открыть системное окно установки -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <!-- Чтобы видеть, установлено ли приложение Gemini (Android 11+) -->
     <queries>
         <package android:name="com.google.android.apps.bard" />
@@ -39,6 +43,15 @@
             android:label="@string/setup_title"
             android:theme="@android:style/Theme.Material.NoActionBar"
             android:windowSoftInputMode="adjustResize" />
+
+        <!-- Скачивание и установка новой версии (из настроек и из переводчика) -->
+        <activity
+            android:name=".UpdateActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:launchMode="singleTask"
+            android:theme="@style/UpdateTheme" />
 
         <service
             android:name=".AutoClickService"
