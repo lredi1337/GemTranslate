@@ -439,7 +439,7 @@ textarea:focus-visible,input:focus-visible{outline:none!important}
 // Номер сборки (время сборки в мс): подставляет tools/build-canvas.js, в исходнике 0.
 // Если в памяти лежит установленное из настроек обновление новее этой сборки — прячем страницу,
 // чтобы не мелькнула старая версия: основной скрипт сразу запустит новую поверх (см. updateHandoff)
-var APP_BUILD = 1796464609809;
+var APP_BUILD = 1796465182902;
 try{if(!window.__gtInner&&+localStorage.getItem('gt.update.build')>APP_BUILD&&+(localStorage.getItem('gt.update.tries')||0)<3)document.documentElement.style.visibility='hidden'}catch(e){}
 </script>
 </head>
@@ -5441,12 +5441,12 @@ ${langHint}
             }
             throw new Error('unreachable');
         }
-        /** Одна проверка на всё: Canvas (dist/version.json) и приложение-ярлык (versionCode в build.gradle) */
+        /** Одна проверка на всё: Canvas (version.json) и приложение-ярлык (versionCode в build.gradle) */
         async function checkUpdates() {
             if (upd.state === 'checking' || upd.installing) return;
             upd.state = 'checking'; renderUpdateRow();
             const [v, gradle] = await Promise.allSettled([
-                fetchUpdateFile('dist/version.json'),
+                fetchUpdateFile('version.json'),
                 fetchUpdateFile('android/app/build.gradle', true)
             ]);
             if (v.status === 'rejected') {
@@ -5470,7 +5470,7 @@ ${langHint}
             if (upd.installing || !upd.canvas) return;
             upd.installing = true; renderUpdateRow();
             try {
-                const code = await fetchUpdateFile('dist/translator-canvas.html', true);
+                const code = await fetchUpdateFile('index.html', true);
                 const m = code.match(/\bAPP_BUILD\s*=\s*(\d+)/);
                 // Файл должен быть ровно той сборки, что в version.json (зеркало могло ещё не обновиться)
                 if (!m || +m[1] !== upd.canvas.build || !/const apiKey\s*=\s*""/.test(code)) {
