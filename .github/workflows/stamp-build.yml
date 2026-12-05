@@ -1,0 +1,51 @@
+# Номер сборки и встроенные стили — автоматически после каждой правки index.html в main.
+# Без номера установленные переводчики не увидят новую версию в «Настройки → Проверить обновления».
+# Коммит этого workflow сделан встроенным токеном GitHub, поэтому повторно workflow не запускает
+name: Stamp build
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'tools/**'
+      - '.github/workflows/stamp-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: stamp-build
+  cancel-in-progress: false
+
+jobs:
+  stamp:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Build styles and stamp build number
+        working-directory: tools
+        run: |
+          npm install --no-audit --no-fund
+          npm run css
+          npm run stamp
+
+      - name: Commit if changed
+        run: |
+          if git diff --quiet -- index.html version.json; then
+            echo "Номер и стили уже актуальны"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898699+github-actions[bot]@users.noreply.github.com"
+          git add index.html version.json
+          git commit -m "Номер сборки $(node -p "require('./version.json').build")"
+          git push origin HEAD:main

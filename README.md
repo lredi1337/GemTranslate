@@ -205,12 +205,12 @@ index.html          — переводчик целиком (HTML + встрое
 version.json        — номер последней сборки: его читает «Настройки → Проверить обновления»
 tools/              — сборка встроенных стилей и номера сборки
 android/            — ярлык: LaunchActivity, AutoClickService (нажатия + заставка), SetupActivity
-.github/workflows/  — сборка APK и релиз (Translator.apk)
+.github/workflows/  — номер сборки и стили после правок index.html; сборка APK и релиз (Translator.apk)
 ```
 
-- После правок `index.html`: `cd tools && npm install && npm run css && npm run stamp`. `stamp` вписывает номер
-  сборки в `index.html` (`APP_BUILD`) и в `version.json`; если код не менялся, номер остаётся прежним.
-  Без `stamp` установленные переводчики новую версию не увидят.
+- После правок `index.html` в `main` GitHub Actions (`stamp-build.yml`) сам собирает встроенные стили и вписывает
+  номер сборки в `index.html` (`APP_BUILD`) и в `version.json`, затем коммитит их в `main`. Если код не менялся,
+  номер остаётся прежним. Локально то же самое: `cd tools && npm install && npm run css && npm run stamp`.
 - Обновление без перевставки кода: «Настройки → Обновления» скачивает `index.html` из `main`
   (GitHub, запасной путь — jsDelivr), сохраняет в памяти окна и дальше запускает его вместо вставленной версии.
   При обычном запуске сеть не используется. Сборка, трижды не дошедшая до конца запуска, удаляется сама.
