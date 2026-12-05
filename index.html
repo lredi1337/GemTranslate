@@ -389,7 +389,7 @@ html:lang(vi) #show-rotate-btn::after{content:"Xoay"}html:lang(vi) #show-speak-b
 #source-lang-btn,#target-lang-btn,#cam-source-btn,#cam-target-btn{font-size:14px!important;padding:0 4px!important;letter-spacing:-.02em}
 /* камера: главное действие — ✓ (в текст), «Новый снимок» — второстепенное */
 #cam-apply-btn{width:56px!important;height:56px!important;box-shadow:0 8px 18px rgba(0,0,0,.5),0 0 0 4px rgba(226,98,47,.25)!important}
-#cam-retake-btn{background:transparent!important;box-shadow:inset 0 0 0 1.5px #6A6C75!important}
+#cam-retake-btn{background:var(--rb)!important;box-shadow:0 8px 18px rgba(0,0,0,.5),inset 0 0 0 1.5px #6A6C75!important;color:var(--tx)!important}
 
 /* ===== Пластик: шторка настроек ===== */
 #settings-sheet{background:var(--bg)!important;border-radius:36px 36px 0 0!important}
@@ -1646,7 +1646,7 @@ textarea:focus-visible,input:focus-visible{outline:none!important}
                 'rec.hintDictation': 'Говорите, паузы не страшны. Нажмите ещё раз, чтобы перевести',
                 'rec.listeningIn': 'Слушаю: {lang}. Другой язык — выберите его вместо «Определить язык»',
                 'rec.silent': 'Ничего не слышно — попробуйте ещё раз', 'rec.notRecognized': 'Речь не распознана — попробуйте ещё раз',
-                'tts.unavailable': 'Озвучка недоступна для этого языка',
+                'tts.unavailable': 'Озвучка недоступна для этого языка', 'tts.failed': 'Не удалось озвучить — попробуйте ещё раз',
                 'tts.label': 'Озвучка', 'tts.phone': 'Телефон',
                 'tts.noteGemini': 'Живой голос, но до звука 1–3 с',
                 'tts.notePhone': 'Звучит сразу, голос попроще. Если для языка нет голоса — озвучит Gemini',
@@ -1722,7 +1722,7 @@ textarea:focus-visible,input:focus-visible{outline:none!important}
                 'rec.hintDictation': 'Speak — pauses are fine. Tap again to translate',
                 'rec.listeningIn': 'Listening in {lang}. For another language, choose it instead of “Detect language”',
                 'rec.silent': 'Nothing heard — please try again', 'rec.notRecognized': 'Speech not recognized — please try again',
-                'tts.unavailable': 'Speech is not available for this language',
+                'tts.unavailable': 'Speech is not available for this language', 'tts.failed': 'Could not play speech — try again',
                 'tts.label': 'Speech', 'tts.phone': 'Phone',
                 'tts.noteGemini': 'Natural voice, but 1–3 s before it starts',
                 'tts.notePhone': 'Starts instantly, simpler voice. Falls back to Gemini if a language has no voice',
@@ -4880,10 +4880,13 @@ ${langHint}
             return true;
         }
 
-        function speakWithBrowser(text, lang, id) {
+        function speakWithBrowser(text, lang, id, geminiErr) {
             if (!('speechSynthesis' in window)) {
                 setSpeakingUI(false);
-                showToast(t('tts.unavailable'), 'error');
+                // Голоса телефона в этом окне нет — значит, не ответил Gemini: показываем причину, а не «нет языка»
+                const why = geminiErr instanceof HttpError ? ` (${geminiErr.status})` : '';
+                if (geminiErr) console.warn('Озвучка Gemini не удалась:', geminiErr);
+                showToast(geminiErr ? t('tts.failed') + why : t('tts.unavailable'), 'error');
                 return;
             }
             const utterance = new SpeechSynthesisUtterance(text);
@@ -5012,10 +5015,18 @@ ${langHint}
             const chunks = speechChunks(text);
 
             const keyOf = (chunk) => `${lang}\u0001${slow ? 1 : 0}\u0001${chunk}`;
+            // Повторная попытка — с указанием языка: короткую фразу без него модель озвучки иногда не принимает
+            let hinted = false;
+            const langHint = (() => {
+                const code = (findLanguageObj(lang)?.bcp47 || '').split('-')[0];
+                try { return code ? new Intl.DisplayNames(['en'], { type: 'language' }).of(code) : ''; } catch { return ''; }
+            })();
             const payloadOf = (chunk) => ({
                 // Обычная скорость — только сам текст: служебная приписка («Read naturally in …:») иногда зачитывалась вслух.
                 // Для медленной речи указание нужно, поэтому оно короткое и отделено от текста
-                contents: [{ parts: [{ text: slow ? `Say slowly and clearly, with short pauses between phrases:\n${chunk}` : chunk }] }],
+                contents: [{ parts: [{ text: slow
+                    ? `Say slowly and clearly${hinted && langHint ? ` in ${langHint}` : ''}, with short pauses between phrases:\n${chunk}`
+                    : hinted && langHint ? `Say in ${langHint}:\n${chunk}` : chunk }] }],
                 generationConfig: {
                     responseModalities: ["AUDIO"],
                     speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Aoede" } } }
@@ -5023,6 +5034,7 @@ ${langHint}
             });
             const fetchChunk = async (chunk) => {
                 const cacheKey = keyOf(chunk);
+                // (при повторе с указанием языка ключ кэша тот же: звук для фразы один и тот же)
                 const cached = ttsCache.get(cacheKey);
                 if (cached) return cached;
                 const result = await callGemini(TTS_MODEL_NAME, payloadOf(chunk), { retries: 1, signal });
@@ -5038,6 +5050,7 @@ ${langHint}
             };
 
             let played = 0;
+            let lastErr = null;
             try {
                 // Первый кусок (его нет в кэше) — потоком: звук начинается с первых долей секунды.
                 // Следующий кусок тем временем готовится обычным способом
@@ -5097,10 +5110,30 @@ ${langHint}
                 return;
             } catch (err) {
                 if (!ttsReq.isCurrent(id) || isAbort(err)) return;
+                lastErr = err;
+            }
+
+            // Ещё одна попытка — с явным указанием языка, с того места, где остановились
+            if (langHint) {
+                hinted = true;
+                try {
+                    for (let i = played; i < chunks.length; i++) {
+                        const url = await fetchChunk(chunks[i]);
+                        if (!ttsReq.isCurrent(id)) return;
+                        await playAudioUrl(url);
+                        played = i + 1;
+                        if (!ttsReq.isCurrent(id)) return;
+                    }
+                    if (ttsReq.isCurrent(id)) { currentAudioEl = null; setSpeakingUI(false); }
+                    return;
+                } catch (err) {
+                    if (!ttsReq.isCurrent(id) || isAbort(err)) return;
+                    lastErr = err;
+                }
             }
 
             // Запасной вариант: встроенный синтез речи браузера — с того места, где остановились
-            speakWithBrowser(chunks.slice(played).join(' '), lang, id);
+            speakWithBrowser(chunks.slice(played).join(' '), lang, id, lastErr);
             }
         }
 
