@@ -7657,11 +7657,13 @@ ${langHint}
                 if (!state.dialog.autoSpeak) stopSpeaking();
                 saveDialogPrefs();
                 syncDialogControls();
+                showToast(state.dialog.autoSpeak ? t('dialog.autoSpeakOn') : t('dialog.autoSpeakOff'), 'info');
             });
             els.dialogEssenceBtn.addEventListener('click', () => {
                 state.dialog.essence = !state.dialog.essence;
                 saveDialogPrefs();
                 syncDialogControls();
+                showToast(state.dialog.essence ? t('dialog.essenceOn') : t('dialog.essenceOff'), 'info');
             });
             // Очистка — двойным подтверждением: разговор теперь сохраняется, случайно стереть обидно
             let clearArmedUntil = 0;
