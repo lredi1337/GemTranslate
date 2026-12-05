@@ -211,6 +211,9 @@
 .st-title{font-size:12.5px;letter-spacing:.06em;text-transform:uppercase;color:#9AA0A6;font-weight:600;padding:0 4px 10px}
 .st-row{min-height:52px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 4px;width:100%;text-align:left;color:#E3E3E3;font-size:16px}
 .st-row small{display:block;font-size:13px;color:#9AA0A6;margin-top:2px;line-height:1.3}
+#st-update-row[data-state=found]>span>span{color:#FF8A50;font-weight:700}
+#st-update-row[data-state=checking] svg,#st-update-row[data-state=installing] svg{animation:st-spin .9s linear infinite}
+@keyframes st-spin{to{transform:rotate(360deg)}}
 .st-row .grid{min-width:190px}
 #settings-body [role=radiogroup]{margin:0}
 #settings-body #model-label{display:none}#settings-body #tts-label{padding:12px 4px 8px!important;font-size:16px!important;color:inherit!important}
@@ -432,6 +435,13 @@ html:lang(ru) #dialog-mics>div:first-child::before{content:"Вы"}html:lang(ru) 
 textarea:focus-visible,input:focus-visible{outline:none!important}
 </style>
 <script>try{document.getElementById('skin-plastic').disabled=localStorage.getItem('gt.theme')==='classic'}catch(e){}</script>
+<script>
+// Номер сборки (время сборки в мс): подставляет tools/build-canvas.js, в исходнике 0.
+// Если в памяти лежит установленное из настроек обновление новее этой сборки — прячем страницу,
+// чтобы не мелькнула старая версия: основной скрипт сразу запустит новую поверх (см. updateHandoff)
+var APP_BUILD = 0;
+try{if(!window.__gtInner&&+localStorage.getItem('gt.update.build')>APP_BUILD&&+(localStorage.getItem('gt.update.tries')||0)<3)document.documentElement.style.visibility='hidden'}catch(e){}
+</script>
 </head>
 <body class="bg-yx-panel text-slate-100 font-sans w-full overflow-hidden select-none">
 
@@ -634,6 +644,11 @@ textarea:focus-visible,input:focus-visible{outline:none!important}
                 </div>
                 <div class="st-group">
                     <button type="button" class="st-row" id="settings-history"><span><span data-i18n="history.open">История и избранное</span><small data-i18n="set.historyHint">Или потяните главный экран вниз</small></span><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg></button>
+                </div>
+                <!-- Обновление только по кнопке: при обычном запуске приложение в сеть за обновлениями не ходит -->
+                <div class="st-group">
+                    <div class="st-title" data-i18n="upd.title">Обновления</div>
+                    <button type="button" class="st-row" id="st-update-row" data-state="idle"><span><span id="st-update-label" data-i18n="upd.check">Проверить обновления</span><small id="st-update-hint"></small></span><svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg></button>
                 </div>
             </div>
         </div>
@@ -1069,6 +1084,59 @@ textarea:focus-visible,input:focus-visible{outline:none!important}
          * Константы и конфигурация
          * ========================================================= */
         const apiKey = ""; // Автоматически подставляется средой Canvas
+
+        /* ---------- Обновление из настроек ----------
+         * Только по кнопке: «Проверить обновления» → «Установить». При обычном запуске сеть не трогаем.
+         * Скачанная сборка хранится в памяти окна и при следующих запусках открывается вместо встроенной —
+         * во вложенном окне на весь экран (та же память, тот же ключ API и вход). Если новая сборка
+         * трижды подряд не дошла до конца запуска, она удаляется и снова работает встроенная */
+        const UPDATE_KEYS = { build: 'gt.update.build', code: 'gt.update.code', tries: 'gt.update.tries', ok: 'gt.update.ok' };
+        const UPDATE_SOURCES = [
+            'https://raw.githubusercontent.com/lredi1337/GemTranslate/main/dist/',
+            'https://cdn.jsdelivr.net/gh/lredi1337/GemTranslate@main/dist/'
+        ];
+        function dropUpdate() {
+            try { Object.values(UPDATE_KEYS).forEach(k => localStorage.removeItem(k)); } catch {}
+        }
+        /** Запускает сборку `code` во вложенном окне поверх этой страницы */
+        function launchBuild(code) {
+            // Что Canvas подставляет в своё окно, передаём и во вложенное
+            const pass = {};
+            if (typeof __firebase_config !== 'undefined') pass.__firebase_config = __firebase_config;
+            if (typeof __initial_auth_token !== 'undefined') pass.__initial_auth_token = __initial_auth_token;
+            if (typeof __app_id !== 'undefined') pass.__app_id = __app_id;
+            let pre = 'window.__gtInner=1;';
+            for (const k in pass) pre += `var ${k}=${JSON.stringify(pass[k]).replace(/</g, '\\u003c')};`;
+            // Если окно Gemini подменило fetch (так оно пропускает запросы к API) — пользуемся его fetch
+            pre += 'try{var pf=parent.fetch;if(pf&&!/\\[native code\\]/.test(Function.prototype.toString.call(pf)))window.fetch=function(){return pf.apply(parent,arguments)}}catch(e){}';
+            code = code.replace(/const apiKey\s*=\s*""/, () => 'const apiKey = ' + JSON.stringify(apiKey));
+            code = code.replace(/<head[^>]*>/i, (m) => m + '<script>' + pre + '<\/script>');
+            const f = document.createElement('iframe');
+            f.setAttribute('allow', 'microphone; camera; clipboard-read; clipboard-write; autoplay; fullscreen; web-share');
+            f.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0;margin:0;z-index:2147483647;visibility:visible;background:#151518';
+            f.srcdoc = code;
+            f.dataset.gtBuild = '1';
+            document.querySelectorAll('iframe[data-gt-build]').forEach(old => old.remove());
+            document.documentElement.style.visibility = 'hidden';
+            document.documentElement.style.overflow = 'hidden';
+            (document.body || document.documentElement).appendChild(f);
+        }
+        /** true — работает скачанная сборка (во вложенном окне), а эту дальше не запускаем */
+        const updateHandoff = (() => {
+            if (window.__gtInner) return false;
+            const show = () => { document.documentElement.style.visibility = ''; };
+            try {
+                const build = +localStorage.getItem(UPDATE_KEYS.build) || 0;
+                if (build <= APP_BUILD) { if (build) dropUpdate(); return false; }  // вставлена версия не старее — она и главная
+                const ok = +localStorage.getItem(UPDATE_KEYS.ok) === build;
+                const tries = +localStorage.getItem(UPDATE_KEYS.tries) || 0;
+                const code = localStorage.getItem(UPDATE_KEYS.code);
+                if (!code || (!ok && tries >= 3)) { dropUpdate(); show(); return false; }
+                if (!ok) localStorage.setItem(UPDATE_KEYS.tries, String(tries + 1));
+                launchBuild(code);
+                return true;
+            } catch { show(); return false; }
+        })();
         // Модель перевода выбирается сама: сначала Gemini 4 Hydrogen (быстрее), а если Canvas её не пускает —
         // Gemini 3 Flash (см. withModel). "auto" — метка для callGemini/streamGemini, а не имя модели
         const MODEL_NAME = "auto";
@@ -1597,6 +1665,10 @@ textarea:focus-visible,input:focus-visible{outline:none!important}
                 'close': 'Закрыть', 'send': 'Отправить', 'clear': 'Очистить', 'copy': 'Копировать', 'copied': 'Скопировано',
                 'delete': 'Удалить', 'cancel': 'Отмена', 'retry': 'Повторить', 'rec.busy': 'Секунду — распознаю прошлую запись', 'toTranslation': 'К переводу', 'undo': 'Отменить', 'history.deleted': 'Запись удалена', 'voice.failed': '🎤 Запись не обработана: {error}', 'voice.retrying': '🎤 Отправляю запись ещё раз…', 'voice.willRetry': ' Отправлю сам, когда появится интернет.', 'all': 'Все', 'history': 'История',
                 'original': 'Оригинал', 'translation': 'Перевод', 'translating': 'Перевод...', 'auto': 'Авто',
+                'upd.title': 'Обновления', 'upd.check': 'Проверить обновления', 'upd.checking': 'Проверяю…', 'upd.latest': 'Установлена последняя версия',
+                'upd.install': 'Установить обновление', 'upd.installing': 'Загружаю обновление…', 'upd.version': 'Версия от {date}', 'upd.dev': 'Версия для разработки',
+                'upd.found': 'Новая версия от {date}', 'upd.failed': 'Не удалось связаться с GitHub. Попробуйте позже', 'upd.bad': 'Обновление ещё выкладывается. Попробуйте через минуту',
+                'upd.done': 'Обновлено. Перезапускаю…',
                 'settings': 'Настройки', 'set.theme': 'Оформление', 'set.plastic': 'Пластик', 'set.classic': 'Классика', 'set.slow': 'Медленная речь', 'set.slowHint': 'Озвучка перевода в 0,7 раза медленнее', 'set.showUnder': 'Показывать под переводом', 'set.detected': 'Определённый язык', 'set.detectedHint': '«Определен: Русский»', 'set.speed': 'Модель и время ответа', 'set.voice': 'Размер записи голоса', 'set.voiceHint': '«Голос: сжатый, 6 КБ вместо 78 КБ»', 'set.historyHint': 'Или потяните главный экран вниз',
                 'detectLang': 'Определить язык', 'detected': 'Определен: {lang}', 'didYouMean': 'Возможно, вы имели в виду:', 'recent': 'Недавние',
                 'input.placeholder': 'Введите текст', 'input.aria': 'Исходный текст', 'speakNow': 'Говорите…',
@@ -1673,6 +1745,10 @@ textarea:focus-visible,input:focus-visible{outline:none!important}
                 'close': 'Close', 'send': 'Send', 'clear': 'Clear', 'copy': 'Copy', 'copied': 'Copied',
                 'delete': 'Delete', 'cancel': 'Cancel', 'retry': 'Retry', 'rec.busy': 'One moment — still recognizing the last recording', 'toTranslation': 'To translation', 'undo': 'Undo', 'history.deleted': 'Entry deleted', 'voice.failed': '🎤 Recording not processed: {error}', 'voice.retrying': '🎤 Sending the recording again…', 'voice.willRetry': ' It will be sent once you are back online.', 'all': 'All', 'history': 'History',
                 'original': 'Original', 'translation': 'Translation', 'translating': 'Translating…', 'auto': 'Auto',
+                'upd.title': 'Updates', 'upd.check': 'Check for updates', 'upd.checking': 'Checking…', 'upd.latest': 'You have the latest version',
+                'upd.install': 'Install update', 'upd.installing': 'Downloading update…', 'upd.version': 'Version from {date}', 'upd.dev': 'Development version',
+                'upd.found': 'New version from {date}', 'upd.failed': "Couldn't reach GitHub. Try again later", 'upd.bad': 'The update is still being published. Try again in a minute',
+                'upd.done': 'Updated. Restarting…',
                 'settings': 'Settings', 'set.theme': 'Appearance', 'set.plastic': 'Plastic', 'set.classic': 'Classic', 'set.slow': 'Slow speech', 'set.slowHint': 'Read translations 0.7× slower', 'set.showUnder': 'Show under translation', 'set.detected': 'Detected language', 'set.detectedHint': '“Detected: Russian”', 'set.speed': 'Model and response time', 'set.voice': 'Voice recording size', 'set.voiceHint': '“Voice: compressed, 6 KB instead of 78 KB”', 'set.historyHint': 'Or pull the main screen down',
                 'detectLang': 'Detect language', 'detected': 'Detected: {lang}', 'didYouMean': 'Did you mean:', 'recent': 'Recent',
                 'input.placeholder': 'Enter text', 'input.aria': 'Source text', 'speakNow': 'Speak…',
@@ -5302,6 +5378,79 @@ ${langHint}
                 row.querySelector('.st-switch').setAttribute('aria-checked', String(!!infoPrefs[row.dataset.pref])));
             document.getElementById('st-slow').setAttribute('aria-checked', String(!!state.slowSpeech));
             document.body.classList.toggle('hide-detected', !infoPrefs.detected);
+            renderUpdateRow();
+        }
+
+        /* ---------- Обновления (см. UPDATE_KEYS в начале скрипта) ---------- */
+        const upd = { state: 'idle', remote: null };
+        function buildDate(build) {
+            try { return new Date(build).toLocaleString(UI_LOCALE, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); }
+            catch { return new Date(build).toISOString().slice(0, 16).replace('T', ' '); }
+        }
+        function renderUpdateRow() {
+            const row = document.getElementById('st-update-row');
+            if (!row) return;
+            row.dataset.state = upd.state;
+            const label = { idle: 'upd.check', checking: 'upd.checking', latest: 'upd.latest', found: 'upd.install', installing: 'upd.installing' }[upd.state];
+            document.getElementById('st-update-label').textContent = t(label);
+            document.getElementById('st-update-hint').textContent = upd.state === 'found' || upd.state === 'installing'
+                ? t('upd.found', { date: buildDate(upd.remote.build) })
+                : APP_BUILD ? t('upd.version', { date: buildDate(APP_BUILD) }) : t('upd.dev');
+        }
+        /** Файл из папки dist на GitHub: сначала напрямую, если не вышло — через jsDelivr */
+        async function fetchUpdateFile(name, asText) {
+            for (const base of UPDATE_SOURCES) {
+                const ctrl = new AbortController();
+                const timer = setTimeout(() => ctrl.abort(), 20000);
+                try {
+                    const r = await fetch(`${base}${name}?t=${Date.now()}`, { cache: 'no-store', signal: ctrl.signal });
+                    if (r.ok) return asText ? await r.text() : await r.json();
+                } catch {} finally { clearTimeout(timer); }
+            }
+            throw new Error('unreachable');
+        }
+        async function onUpdateRow() {
+            if (upd.state === 'checking' || upd.state === 'installing') return;
+            if (upd.state !== 'found') {
+                upd.state = 'checking'; renderUpdateRow();
+                try {
+                    const v = await fetchUpdateFile('version.json');
+                    upd.remote = v;
+                    upd.state = +v.build > APP_BUILD ? 'found' : 'latest';
+                } catch {
+                    upd.state = 'idle';
+                    showToast(t('upd.failed'), 'error');
+                }
+                renderUpdateRow();
+                return;
+            }
+            upd.state = 'installing'; renderUpdateRow();
+            try {
+                const code = await fetchUpdateFile('translator-canvas.html', true);
+                const m = code.match(/\bAPP_BUILD\s*=\s*(\d+)/);
+                // Файл должен быть ровно той сборки, что в version.json (зеркало могло ещё не обновиться)
+                if (!m || +m[1] !== +upd.remote.build || !/const apiKey\s*=\s*""/.test(code)) {
+                    upd.state = 'found'; renderUpdateRow();
+                    showToast(t('upd.bad'), 'error');
+                    return;
+                }
+                localStorage.setItem(UPDATE_KEYS.code, code);
+                localStorage.setItem(UPDATE_KEYS.tries, '0');
+                localStorage.removeItem(UPDATE_KEYS.ok);
+                localStorage.setItem(UPDATE_KEYS.build, String(m[1]));
+                showToast(t('upd.done'), 'success');
+                // Перезапуск окна: при запуске сохранённая сборка откроется вместо встроенной.
+                // Если окно Gemini перезагрузку не пропустит — запускаем новую сборку сразу поверх
+                const host = window.__gtInner ? parent : window;
+                setTimeout(() => {
+                    try { host.location.reload(); } catch {}
+                    setTimeout(() => { try { host.launchBuild(code); } catch {} }, 1500);
+                }, 700);
+            } catch {
+                dropUpdate();
+                upd.state = 'found'; renderUpdateRow();
+                showToast(t('upd.failed'), 'error');
+            }
         }
         function openSettings() {
             renderSettings();
@@ -5328,6 +5477,7 @@ ${langHint}
             }));
             document.getElementById('st-slow-row').addEventListener('click', () => { toggleSlowSpeech(); renderSettings(); });
             document.getElementById('settings-history').addEventListener('click', () => { closeSettings(); openHistoryModal(); });
+            document.getElementById('st-update-row').addEventListener('click', onUpdateRow);
         }
 
         /* ---------- «Показать собеседнику» ---------- */
@@ -7598,9 +7748,13 @@ ${langHint}
                 }
             }
             updateDialogKeyboardReserve(); // запоминаем высоту окна без клавиатуры
+            // Скачанная сборка запустилась до конца — больше не считаем попытки
+            if (window.__gtInner) try { localStorage.setItem(UPDATE_KEYS.ok, String(APP_BUILD)); } catch {}
         }
 
-        if (document.readyState === 'loading') {
+        if (updateHandoff) {
+            // работает скачанная сборка во вложенном окне
+        } else if (document.readyState === 'loading') {
             document.addEventListener('DOMContentLoaded', init);
         } else {
             init();
