@@ -78,120 +78,7 @@ public class AutoClickService extends AccessibilityService {
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (!requestPosted) {
-            requestPosted = true;
-            handler.postDelayed(requestCheck, 120);
-        }
         if (isArmed()) schedule(120);
-    }
-
-    /* ---------- Запросы переводчика: «Вставить» и «Скачать приложение» ---------- */
-
-    /**
-     * Переводчик пишет в скрытую кнопку #gt-request подпись «gt-req paste 123» или «gt-req apk 123» и ставит фокус
-     * в своё скрытое поле. Служба находит подпись поиском по тексту (его делает сам WebView, это быстро) — так же,
-     * как при запуске находит скрытую кнопку «Подготовить микрофон и камеру»
-     */
-    private static final String REQ = "gt-req";
-    private static final String PASTE_MARK = "gt-paste";
-    private static final String APK_MARK = "gt-apk-update";
-    private String lastRequest = "";
-    private long lastFullWalk;
-    private boolean textSearchWorks;
-    private boolean requestPosted;
-    private final Runnable requestCheck = () -> {
-        requestPosted = false;
-        checkRequests();
-    };
-
-    private void checkRequests() {
-        long now = System.currentTimeMillis();
-        // Обход всего дерева дороже поиска по тексту — запасной путь, не чаще раза в 1,5 с
-        boolean walk = !textSearchWorks && now - lastFullWalk > 1500;
-        if (walk) lastFullWalk = now;
-        for (AccessibilityNodeInfo root : roots()) {
-            List<AccessibilityNodeInfo> hits = null;
-            try { hits = root.findAccessibilityNodeInfosByText(REQ); } catch (RuntimeException ignored) {}
-            if (hits != null && !hits.isEmpty() && !textSearchWorks) {
-                textSearchWorks = true; // поиск по тексту находит подпись — обходить дерево больше не нужно
-                Prefs.get(this).edit().putBoolean(Prefs.TEXT_SEARCH_OK, true).apply();
-            }
-            if ((hits == null || hits.isEmpty()) && walk) {
-                AccessibilityNodeInfo n = findRequest(root, 0);
-                if (n != null) hits = java.util.Collections.singletonList(n);
-            }
-            if (hits == null) continue;
-            for (AccessibilityNodeInfo n : hits) {
-                String label = labelOf(n);
-                if (!label.startsWith(REQ) || label.equals(lastRequest)) continue;
-                lastRequest = label;
-                handleRequest(label, root);
-                return;
-            }
-        }
-    }
-
-    private AccessibilityNodeInfo findRequest(AccessibilityNodeInfo n, int depth) {
-        if (n == null || depth > MAX_DEPTH) return null;
-        if (labelOf(n).startsWith(REQ)) return n;
-        for (int i = 0; i < n.getChildCount(); i++) {
-            AccessibilityNodeInfo hit = findRequest(n.getChild(i), depth + 1);
-            if (hit != null) return hit;
-        }
-        return null;
-    }
-
-    private void handleRequest(String label, AccessibilityNodeInfo root) {
-        boolean apk = label.contains(" apk");
-        AccessibilityNodeInfo field = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
-        String mark = apk ? APK_MARK : PASTE_MARK;
-        if (!isMarked(field, mark)) field = findMarked(root, 0, mark);
-        String result;
-        if (!apk) {
-            if (field == null) {
-                result = "поле для вставки не найдено";
-            } else {
-                if (!field.isFocused()) field.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
-                result = field.performAction(AccessibilityNodeInfo.ACTION_PASTE) ? "вставлено" : "Gemini не выполнил «Вставить»";
-            }
-        } else {
-            // Отвечаем переводчику, что запрос принят: иначе он скопирует ссылку для браузера по-старому
-            if (field != null) {
-                android.os.Bundle args = new android.os.Bundle();
-                args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "gt-ok");
-                field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
-            }
-            try {
-                startActivity(new android.content.Intent(this, UpdateActivity.class)
-                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
-                result = "открыто окно обновления" + (field == null ? " (ответ переводчику не отправлен)" : "");
-            } catch (RuntimeException e) {
-                result = "Android не дал открыть окно обновления: " + e.getMessage();
-            }
-        }
-        Prefs.get(this).edit().putString(Prefs.LAST_REQUEST,
-                (apk ? "«Скачать приложение»: " : "«Вставить»: ") + result
-                        + " (" + android.text.format.DateFormat.format("d.MM HH:mm", System.currentTimeMillis()) + ")").apply();
-    }
-
-    private AccessibilityNodeInfo findMarked(AccessibilityNodeInfo n, int depth, String mark) {
-        if (n == null || depth > MAX_DEPTH) return null;
-        if (isMarked(n, mark)) return n;
-        for (int i = 0; i < n.getChildCount(); i++) {
-            AccessibilityNodeInfo hit = findMarked(n.getChild(i), depth + 1, mark);
-            if (hit != null) return hit;
-        }
-        return null;
-    }
-
-    private static boolean isMarked(AccessibilityNodeInfo n, String mark) {
-        if (n == null || !n.isEditable()) return false;
-        return has(n.getViewIdResourceName(), mark) || has(n.getHintText(), mark)
-                || has(n.getContentDescription(), mark);
-    }
-
-    private static boolean has(CharSequence s, String mark) {
-        return s != null && s.toString().contains(mark);
     }
 
     @Override
@@ -211,7 +98,6 @@ public class AutoClickService extends AccessibilityService {
     protected void onServiceConnected() {
         super.onServiceConnected();
         instance = this;
-        textSearchWorks = Prefs.get(this).getBoolean(Prefs.TEXT_SEARCH_OK, false);
         // Ярлык не ждал службу и уже открыл Gemini — показываем заставку и начинаем, как только подключились
         // (при возврате в открытый переводчик заставки нет: он и так на экране)
         if (isArmed()) {

@@ -19,10 +19,6 @@ final class Prefs {
     static final String ARMED_UNTIL = "armed_until";
     static final String LAST_RESULT = "last_result";
     static final String SEEN = "seen";
-    /** Что служба сделала по последней просьбе переводчика («Вставить», «Скачать приложение») */
-    static final String LAST_REQUEST = "last_request";
-    /** WebView находит подпись запроса поиском по тексту — служба не обходит дерево целиком */
-    static final String TEXT_SEARCH_OK = "text_search_ok";
     static final String AUTO_PERMS = "auto_perms";
     static final String ALLOW_LABELS = "allow_labels";
     /** Текущий запуск — попытка вернуться в уже открытый переводчик (без повторного открытия ссылки) */

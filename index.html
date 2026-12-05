@@ -256,7 +256,6 @@ body,#app-root,#dialog-modal{background:var(--bg)!important}
 #sheet-divider{opacity:0}
 #output-actions{background:var(--bg)!important}#output-actions>div{gap:6px!important}
 #output-actions button{box-shadow:var(--up);color:var(--tx)!important}
-#paste-btn{background:var(--rb)!important;box-shadow:var(--up);color:var(--tx)!important;font-weight:800!important}
 #history-strip>*{background:var(--rb)!important;box-shadow:var(--up);border-radius:20px!important;margin:4px 2px}
 #history-handle span,#history-grip span{box-shadow:var(--in);background:var(--bg)!important;height:8px!important;width:56px!important}
 #source-lang-btn,#target-lang-btn,#dialog-lang-a,#dialog-lang-b,#cam-source-btn,#cam-target-btn{background:var(--rb)!important;box-shadow:var(--up)!important;border-radius:24px!important;color:var(--tx)!important;font-weight:800!important}
@@ -339,7 +338,7 @@ html:lang(vi) #show-rotate-btn::after{content:"Xoay"}html:lang(vi) #show-speak-b
 /* меню режимов: затемнение под меню */
 #mode-dropdown:not(.hidden){box-shadow:0 0 0 200vmax rgba(8,9,12,.62),12px 12px 30px #0B0C0F!important}
 /* нажатие — кнопка вдавливается; фокус с клавиатуры виден */
-#output-actions button:active,#paste-btn:active,#swap-btn:active,#dialog-btn:active>span:first-child,#photo-btn:active>span:first-child,.history-tab:active,#history-open-btn:active,#show-rotate-btn:active,#show-close-btn:active,#dialog-autospeak-btn:active,#dialog-essence-btn:active,#cam-source-btn:active,#cam-target-btn:active,#dialog-lang-a:active,#dialog-lang-b:active{box-shadow:var(--in)!important;transform:scale(.97)}
+#output-actions button:active,#swap-btn:active,#dialog-btn:active>span:first-child,#photo-btn:active>span:first-child,.history-tab:active,#history-open-btn:active,#show-rotate-btn:active,#show-close-btn:active,#dialog-autospeak-btn:active,#dialog-essence-btn:active,#cam-source-btn:active,#cam-target-btn:active,#dialog-lang-a:active,#dialog-lang-b:active{box-shadow:var(--in)!important;transform:scale(.97)}
 :focus-visible{outline:2px solid #FFB27A!important;outline-offset:3px}
 /* переключатели: явное «включено / выключено» */
 #dialog-autospeak-btn,#dialog-essence-btn{height:30px!important;color:var(--mu)!important}
@@ -464,16 +463,6 @@ try{if(!window.__gtInner&&typeof __firebase_config!=='undefined'&&__firebase_con
          ярлык ищет кнопку по подписи и не касается её впустую, пока страница ещё запускается -->
     <button id="perm-warmup" type="button" tabindex="-1"
         style="position:fixed;left:0;top:30%;width:3px;height:40%;padding:0;margin:0;border:0;opacity:0;z-index:70;background:transparent;overflow:hidden;color:transparent;font-size:1px"></button>
-
-    <!-- «Вставить» в приложении Gemini: странице буфер не отдают, поэтому фокус уходит в это поле, а служба ярлыка
-         («Специальные возможности») делает в нём системное «Вставить». Клавиатуру поле не открывает (inputmode=none) -->
-    <textarea id="gt-paste-catch" aria-label="gt-paste-target" placeholder="gt-paste-target" inputmode="none" tabindex="-1"
-        autocomplete="off" autocorrect="off" spellcheck="false"
-        style="position:fixed;left:0;top:0;width:2px;height:2px;padding:0;margin:0;border:0;opacity:0;z-index:1;pointer-events:none;resize:none;font-size:16px;color:transparent;background:transparent"></textarea>
-
-    <!-- Просьба к службе ярлыка: подпись «gt-req paste …» или «gt-req apk …», служба ищет её по тексту (см. launcherRequest) -->
-    <button id="gt-request" type="button" tabindex="-1"
-        style="position:fixed;left:0;top:10%;width:3px;height:24px;padding:0;margin:0;border:0;opacity:0;z-index:1;pointer-events:none;background:transparent;overflow:hidden;color:transparent;font-size:1px"></button>
 
     <div id="toast" role="status" aria-live="polite" class="fixed top-20 left-1/2 -translate-x-1/2 z-[60] transform -translate-y-6 opacity-0 transition-all duration-200 pointer-events-none flex items-center gap-2 bg-[#2B2D31] border border-[#3A3D42] text-white px-3.5 py-2 rounded-full shadow-2xl text-xs font-medium whitespace-nowrap max-w-[92vw]">
         <span id="toast-icon" class="w-2 h-2 rounded-full bg-blue-400 inline-block shrink-0"></span>
@@ -956,16 +945,9 @@ try{if(!window.__gtInner&&typeof __firebase_config!=='undefined'&&__firebase_con
                         </button>
                     </div>
 
-                    <!-- Пока поле пустое: «Вставить» и недавние переводы -->
+                    <!-- Пока поле пустое: недавние переводы -->
                     <div id="empty-state" class="flex flex-col pb-3">
-                        <div class="shrink-0 pt-10 pb-6">
-                            <button id="paste-btn" type="button" title="Вставить из буфера" data-i18n-title="paste.title" class="h-10 inline-flex items-center gap-3 pl-[18px] pr-6 rounded-full bg-yx-chip hover:bg-yx-chipHover text-[#DDE2F3] text-[16px] font-medium active:scale-95 transition-all">
-                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
-                                </svg>
-                                <span data-i18n="paste">Вставить</span>
-                            </button>
-                        </div>
+                        <div class="shrink-0 pt-8"></div>
                         <div class="shrink-0 flex items-center justify-between pb-1.5">
                             <span class="text-[11px] font-semibold uppercase tracking-wider text-yx-muted" data-i18n="recent">Недавние</span>
                             <button data-i18n="clear" id="clear-history-btn" type="button" class="text-xs text-yx-muted hover:text-slate-200 transition-colors hidden">Очистить</button>
@@ -1423,7 +1405,6 @@ try{if(!window.__gtInner&&typeof __firebase_config!=='undefined'&&__firebase_con
             targetLangHint: document.getElementById('target-lang-hint'),
             detectedBadge: document.getElementById('detected-badge'),
             clearBtn: document.getElementById('clear-btn'),
-            pasteBtn: document.getElementById('paste-btn'),
             photoBtn: document.getElementById('photo-btn'),
             photoInput: document.getElementById('photo-input'),
             cameraCaptureInput: document.getElementById('camera-capture-input'),
@@ -6001,85 +5982,6 @@ ${langHint}
             }
         }
 
-        function applyPastedText(text) {
-            setSourceText(String(text || '').trim());
-            if (els.sourceText.value.trim()) translateText();
-        }
-
-        /**
-         * В приложении Gemini (WebView) странице не дают прочитать буфер. Тогда фокус уходит в скрытое поле
-         * #gt-paste-catch, и служба ярлыка нажимает в нём системное «Вставить» (вставляет сам Gemini — ему буфер
-         * доступен). Нет службы — через секунду ставим курсор в поле ввода и подсказываем вставить вручную
-         */
-        /** Попросить службу ярлыка о действии: она замечает подпись скрытой кнопки #gt-request */
-        let launcherRequestTimer = 0;
-        function launcherRequest(kind) {
-            const b = document.getElementById('gt-request');
-            if (!b) return;
-            const label = `gt-req ${kind} ${Date.now()}`;
-            b.textContent = label;
-            b.setAttribute('aria-label', label);
-            clearTimeout(launcherRequestTimer);
-            launcherRequestTimer = setTimeout(() => { b.textContent = ''; b.removeAttribute('aria-label'); }, 3000);
-        }
-        let pasteCatchTimer = 0;
-        function pasteViaLauncher() {
-            const box = document.getElementById('gt-paste-catch');
-            if (!box) return false;
-            clearTimeout(pasteCatchTimer);
-            box.value = '';
-            box.focus({ preventScroll: true });
-            launcherRequest('paste');
-            pasteCatchTimer = setTimeout(() => {
-                if (document.activeElement === box) box.blur();
-                els.sourceText.focus();
-                showToast(t('clipboard.useKeyboard'), 'info');
-            }, 2000);
-            return true;
-        }
-        function initPasteCatch() {
-            const box = document.getElementById('gt-paste-catch');
-            if (!box) return;
-            const take = () => {
-                const v = box.value;
-                if (!v) return;
-                clearTimeout(pasteCatchTimer);
-                box.value = '';
-                box.blur();
-                applyPastedText(v);
-            };
-            box.addEventListener('paste', (e) => {
-                const v = e.clipboardData?.getData('text/plain');
-                if (v) { e.preventDefault(); box.value = v; take(); }
-            });
-            box.addEventListener('input', take);
-        }
-
-        async function handlePasteButton() {
-            let clipText;
-            const read = navigator.clipboard?.readText ? navigator.clipboard.readText() : Promise.reject(new Error('no api'));
-            try {
-                // Обещание может долго висеть (в браузере — окно «Разрешить?»): ждём недолго и идём запасным путём,
-                // а если доступ дадут позже и вставить ещё не успели — берём текст оттуда
-                clipText = await Promise.race([read, new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 700))]);
-            } catch {
-                read.then((late) => {
-                    const box = document.getElementById('gt-paste-catch');
-                    if (!late || !late.trim() || els.sourceText.value.trim()) return;
-                    clearTimeout(pasteCatchTimer);
-                    if (box && document.activeElement === box) box.blur();
-                    applyPastedText(late);
-                }, () => {});
-                if (!pasteViaLauncher()) {
-                    els.sourceText.focus();
-                    showToast(t('clipboard.useKeyboard'), 'info');
-                }
-                return;
-            }
-            if (clipText && clipText.trim()) applyPastedText(clipText);
-            else showToast(t('clipboard.empty'), 'info');
-        }
-
         function handleCopyTranslation() {
             if (!state.lastTranslation) return;
             copyText(state.lastTranslation).then((ok) => {
@@ -6200,8 +6102,6 @@ ${langHint}
                 els.sourceText.focus();
             });
 
-            els.pasteBtn.addEventListener('click', handlePasteButton);
-            initPasteCatch();
             // Вставка вручную (долгое нажатие → «Вставить») переводится сразу, без ожидания конца набора
             els.sourceText.addEventListener('paste', () => {
                 setTimeout(() => { if (els.sourceText.value.trim()) { clearTimeout(debounceTimer); translateText(); } }, 0);
