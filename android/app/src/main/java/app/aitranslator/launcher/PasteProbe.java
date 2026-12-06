@@ -77,6 +77,7 @@ final class PasteProbe {
     private long startedAt;
     private boolean urlLogged;
     private boolean openTried;
+    private long lastSeenLog;
 
     PasteProbe(AutoClickService svc) { this.svc = svc; }
 
@@ -87,7 +88,19 @@ final class PasteProbe {
         startedAt = System.currentTimeMillis();
         urlLogged = false;
         openTried = false;
-        handler.postDelayed(this::findCodeTab, 1500);
+        lastSeenLog = 0;
+        handler.postDelayed(safe(this::findCodeTab), 1500);
+    }
+
+    /** Шаг проверки: если он упадёт, в отчёте будет причина, а не обрыв */
+    private Runnable safe(Runnable step) {
+        return () -> {
+            try {
+                step.run();
+            } catch (RuntimeException e) {
+                done("ОШИБКА на шаге: " + e);
+            }
+        };
     }
 
     private long elapsed() { return System.currentTimeMillis() - startedAt; }
@@ -97,7 +110,7 @@ final class PasteProbe {
     private void findCodeTab() {
         if (!armed(svc)) { done("Время вышло"); return; }
         List<AccessibilityNodeInfo> roots = roots();
-        if (roots.isEmpty()) { handler.postDelayed(this::findCodeTab, 500); return; }
+        if (roots.isEmpty()) { handler.postDelayed(safe(this::findCodeTab), 500); return; }
         if (!urlLogged) {
             AccessibilityNodeInfo bar = findById(roots, "url_bar");
             if (bar != null) {
@@ -108,7 +121,7 @@ final class PasteProbe {
         AccessibilityNodeInfo code = findLabel(roots, CODE_TABS);
         if (code != null) {
             log("Вкладка «Код» найдена, нажимаю: " + (svc.click(code) ? "ок" : "не нажалась"));
-            handler.postDelayed(this::inspectEditor, 2000);
+            handler.postDelayed(safe(this::inspectEditor), 2000);
             return;
         }
         // Canvas мог остаться свёрнутым в ленте чата — пробуем «Открыть»
@@ -119,8 +132,12 @@ final class PasteProbe {
                 log("«Код» не видно, нажимаю «" + labelOf(open) + "»: " + (svc.click(open) ? "ок" : "не нажалась"));
             }
         }
+        if (elapsed() / 5000 != lastSeenLog) {
+            lastSeenLog = elapsed() / 5000;
+            log("Ищу «Код». Видно: " + seenLabels(roots));
+        }
         if (elapsed() > 25_000) { done("Вкладка «Код» не найдена. Видно: " + seenLabels(roots)); return; }
-        handler.postDelayed(this::findCodeTab, 500);
+        handler.postDelayed(safe(this::findCodeTab), 500);
     }
 
     private AccessibilityNodeInfo editor;
@@ -148,7 +165,7 @@ final class PasteProbe {
         editor.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
         ClipboardManager cm = (ClipboardManager) svc.getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("gt", PASTE_TEXT));
-        handler.postDelayed(this::selectAll, 700);
+        handler.postDelayed(safe(this::selectAll), 700);
     }
 
     private void selectAll() {
@@ -159,13 +176,13 @@ final class PasteProbe {
         a.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, n);
         boolean ok = editor.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, a);
         log("Выделить 0…" + n + ": " + (ok ? "принято" : "отказ"));
-        handler.postDelayed(() -> {
+        handler.postDelayed(safe(() -> {
             editor.refresh();
             log("  выделено: " + editor.getTextSelectionStart() + "…" + editor.getTextSelectionEnd());
             boolean pasted = editor.performAction(AccessibilityNodeInfo.ACTION_PASTE);
             log("Вставить: " + (pasted ? "принято" : "отказ"));
-            handler.postDelayed(this::afterPaste, 1200);
-        }, 500);
+            handler.postDelayed(safe(this::afterPaste), 1200);
+        }), 500);
     }
 
     private boolean setTextTried;
@@ -178,7 +195,7 @@ final class PasteProbe {
         boolean leftovers = hasMark && !now.trim().equals(PASTE_TEXT);
         if (hasMark) {
             log(leftovers ? "Метка есть, но рядом остался старый текст" : "РЕДАКТОР: заменено целиком");
-            handler.postDelayed(this::openPreview, 800);
+            handler.postDelayed(safe(this::openPreview), 800);
             return;
         }
         if (!setTextTried) {
@@ -187,11 +204,11 @@ final class PasteProbe {
             a.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, PASTE_TEXT);
             boolean ok = editor.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, a);
             log("Вставка не сработала, пробую «записать текст»: " + (ok ? "принято" : "отказ"));
-            handler.postDelayed(this::afterPaste, 1200);
+            handler.postDelayed(safe(this::afterPaste), 1200);
             return;
         }
         log("РЕДАКТОР: метка не появилась (было: " + preview(before) + ")");
-        handler.postDelayed(this::openPreview, 800);
+        handler.postDelayed(safe(this::openPreview), 800);
     }
 
     private void openPreview() {
@@ -199,7 +216,7 @@ final class PasteProbe {
         AccessibilityNodeInfo tab = findLabel(roots, PREVIEW_TABS);
         if (tab == null) { done("Вкладка предпросмотра не найдена. Видно: " + seenLabels(roots)); return; }
         log("Предпросмотр: " + (svc.click(tab) ? "ок" : "не нажалась"));
-        handler.postDelayed(this::checkPreview, 3000);
+        handler.postDelayed(safe(this::checkPreview), 3000);
     }
 
     private void checkPreview() {

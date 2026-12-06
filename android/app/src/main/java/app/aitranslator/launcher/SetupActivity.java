@@ -240,6 +240,18 @@ public class SetupActivity extends Activity {
         lastRun.setText(p.getString(Prefs.LAST_RESULT, "Ещё не запускали"));
         seenList.setText(seen.isEmpty() ? "—" : seen);
         probeLog.setText(p.getString(PasteProbe.LOG, "Ещё не запускали"));
+        p.registerOnSharedPreferenceChangeListener(probeWatch);
+    }
+
+    /** Отчёт теста обновляется на экране сам, пока служба дописывает шаги */
+    private final SharedPreferences.OnSharedPreferenceChangeListener probeWatch = (prefs, key) -> {
+        if (PasteProbe.LOG.equals(key)) probeLog.setText(prefs.getString(PasteProbe.LOG, ""));
+    };
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        Prefs.get(this).unregisterOnSharedPreferenceChangeListener(probeWatch);
     }
 
     private boolean save() {
