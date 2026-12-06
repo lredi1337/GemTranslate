@@ -117,6 +117,13 @@ public class SetupActivity extends Activity {
             if (u.equals(Prefs.url(this))) { toast("Это ссылка на ваш рабочий переводчик — нужен отдельный тестовый чат"); return; }
             PasteProbe.start(this, u);
         });
+        divider();
+        text("Или всё целиком: служба сама откроет новый чат Gemini в Chrome, попросит сделать Canvas, вставит загрузчик, "
+                + "нажмёт «Установить» и сохранит ссылку на чат в раздел 1. Ничего не трогайте 1–2 минуты.");
+        secondary("Установить переводчик (всё сам)", v -> {
+            if (!Prefs.serviceEnabled(this)) { toast("Сначала включите службу (раздел 2)"); return; }
+            PasteProbe.startFull(this);
+        });
         label("Отчёт (можно выделить и скопировать)");
         probeLog = code("");
         probeLog.setTextIsSelectable(true);
@@ -240,6 +247,9 @@ public class SetupActivity extends Activity {
         lastRun.setText(p.getString(Prefs.LAST_RESULT, "Ещё не запускали"));
         seenList.setText(seen.isEmpty() ? "—" : seen);
         probeLog.setText(p.getString(PasteProbe.LOG, "Ещё не запускали"));
+        // Полная установка сохранила ссылку на чат — показываем её в разделе 1
+        String saved = p.getString(Prefs.URL, "");
+        if (!saved.isEmpty() && url.getText().toString().trim().isEmpty()) url.setText(saved);
         p.registerOnSharedPreferenceChangeListener(probeWatch);
     }
 

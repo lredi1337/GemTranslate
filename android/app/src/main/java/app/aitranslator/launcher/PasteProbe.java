@@ -41,12 +41,27 @@ final class PasteProbe {
     /** Метка в коде тестового Canvas: редактор — только поле, где она видна (не поле чата) */
     private static final String OLD_MARK = "gt-пусто";
 
+    static final String FULL = "probe_full";
+    static final String NEW_CHAT = "https://gemini.google.com/app";
+    /** Запрос, которым служба просит Gemini сделать Canvas. Что в нём будет — неважно: заглушка выключит старый код */
+    static final String PROMPT = "Создай в Canvas простую HTML-страницу с одной надписью «Переводчик». Только код, без пояснений.";
+
+    /** «Установить переводчик (всё сам)»: новый чат, запрос на Canvas, вставка заглушки, «Установить», ссылка — в настройки */
+    static boolean startFull(Context c) {
+        Prefs.get(c).edit().putBoolean(FULL, true).apply();
+        return open(c, NEW_CHAT, 240_000, "Полная установка: новый чат");
+    }
+
     /** Кнопка в настройках: запомнить ссылку, открыть её в Chrome и разбудить службу */
     static boolean start(Context c, String url) {
+        Prefs.get(c).edit().putString(TEST_URL, url).putBoolean(FULL, false).apply();
+        return open(c, url, WINDOW_MS, "Старт: " + url);
+    }
+
+    private static boolean open(Context c, String url, long windowMs, String first) {
         Prefs.get(c).edit()
-                .putString(TEST_URL, url)
-                .putLong(UNTIL, System.currentTimeMillis() + WINDOW_MS)
-                .putString(LOG, "Старт: " + url)
+                .putLong(UNTIL, System.currentTimeMillis() + windowMs)
+                .putString(LOG, first)
                 .apply();
         Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         for (String pkg : BROWSERS) {
@@ -95,7 +110,121 @@ final class PasteProbe {
         urlLogged = false;
         openTried = false;
         lastSeenLog = 0;
-        handler.postDelayed(safe(this::findCodeTab), 1500);
+        full = Prefs.get(svc).getBoolean(FULL, false);
+        chatUrl = null;
+        composeTries = 0;
+        toolStep = 0;
+        handler.postDelayed(safe(full ? this::compose : this::findCodeTab), full ? 3000 : 1500);
+    }
+
+    /* ---------- Полная установка: запрос на Canvas в новом чате ---------- */
+
+    private boolean full;
+    private String chatUrl;
+    private int composeTries;
+    private int toolStep;
+    private long codeSearchFrom;
+
+    /** Ссылка на чат из адресной строки Chrome (появляется, когда Gemini создал чат) */
+    private void readUrl(List<AccessibilityNodeInfo> roots) {
+        AccessibilityNodeInfo bar = findById(roots, "url_bar");
+        String t = bar == null ? "" : str(bar.getText()).trim();
+        if (!t.contains("gemini.google.com") || !t.contains("/app/")) return;
+        String u = t.startsWith("http") ? t : "https://" + t;
+        if (!u.equals(chatUrl)) { chatUrl = u; log("Ссылка на чат: " + u); }
+    }
+
+    /** Поле чата: редактируемое поле Gemini (не адресная строка) — нижнее на экране */
+    private AccessibilityNodeInfo chatInput(List<AccessibilityNodeInfo> roots) {
+        List<AccessibilityNodeInfo> edits = new ArrayList<>();
+        for (AccessibilityNodeInfo r : roots) collectEditable(r, 0, edits);
+        AccessibilityNodeInfo best = null;
+        int bestY = -1;
+        for (AccessibilityNodeInfo n : edits) {
+            Rect b = new Rect();
+            n.getBoundsInScreen(b);
+            if (b.height() < 20) continue;
+            if (b.top > bestY) { bestY = b.top; best = n; }
+        }
+        return best;
+    }
+
+    private static final String[] TOOLS = { "инструменты", "tools" };
+    private static final String[] CANVAS = { "canvas" };
+    private static final String[] SEND = { "отправить сообщение", "отправить", "send message", "send" };
+
+    private void compose() {
+        if (!armed(svc)) { done("Время вышло"); return; }
+        List<AccessibilityNodeInfo> roots = roots();
+        AccessibilityNodeInfo input = chatInput(roots);
+        if (input == null) {
+            if (++composeTries > 30) { done("Поле чата Gemini не найдено (вход в аккаунт?). Видно: " + seenLabels(roots)); return; }
+            handler.postDelayed(safe(this::compose), 700);
+            return;
+        }
+        // Шаг 1: «Инструменты» → «Canvas». Шаг 2: запрос и «Отправить»
+        if (toolStep == 0) {
+            log("Поле чата найдено. Видно: " + seenLabels(roots));
+            AccessibilityNodeInfo canvas = findLabel(roots, CANVAS);
+            AccessibilityNodeInfo tools = findLabel(roots, TOOLS);
+            toolStep = 1;
+            if (canvas != null) {
+                log("«Canvas» на экране, нажимаю: " + (svc.click(canvas) ? "ок" : "не нажалась"));
+                toolStep = 2;
+            } else if (tools != null) {
+                log("Нажимаю «" + labelOf(tools) + "»: " + (svc.click(tools) ? "ок" : "не нажалась"));
+            } else {
+                AccessibilityNodeInfo plus = findPlus(roots);
+                log(plus != null ? "«Инструментов» нет, нажимаю «" + labelOf(plus) + "»: " + (svc.click(plus) ? "ок" : "не нажалась")
+                        : "Ни «Инструментов», ни «+» не нашёл");
+            }
+            handler.postDelayed(safe(this::compose), 1500);
+            return;
+        }
+        if (toolStep == 1) {
+            toolStep = 2;
+            AccessibilityNodeInfo canvas = findLabel(roots, CANVAS);
+            if (canvas != null) log("Выбираю «Canvas»: " + (svc.click(canvas) ? "ок" : "не нажалась"));
+            else log("«Canvas» в меню не нашёл, отправляю без него. Видно: " + seenLabels(roots));
+            handler.postDelayed(safe(this::compose), 1500);
+            return;
+        }
+        if (toolStep == 2) {
+            toolStep = 3;
+            Bundle a = new Bundle();
+            a.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, PROMPT);
+            input.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
+            log("Пишу запрос: " + (input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, a) ? "ок" : "отказ"));
+            handler.postDelayed(safe(this::compose), 1200);
+            return;
+        }
+        AccessibilityNodeInfo send = findLabel(roots, SEND);
+        if (send == null) { done("Кнопка «Отправить» не найдена. Видно: " + seenLabels(roots)); return; }
+        log("Отправляю: " + (svc.click(send) ? "ок" : "не нажалась") + ". Жду Canvas…");
+        codeSearchFrom = System.currentTimeMillis();
+        handler.postDelayed(safe(this::findCodeTab), 3000);
+    }
+
+    /** Кнопка «+» у поля чата (там бывает меню с «Canvas») */
+    private AccessibilityNodeInfo findPlus(List<AccessibilityNodeInfo> roots) {
+        for (AccessibilityNodeInfo r : roots) {
+            AccessibilityNodeInfo f = findPlus(r, 0);
+            if (f != null) return f;
+        }
+        return null;
+    }
+
+    private AccessibilityNodeInfo findPlus(AccessibilityNodeInfo n, int depth) {
+        if (n == null || depth > 80) return null;
+        if (n.isVisibleToUser()) {
+            String l = labelOf(n);
+            if (l.equals("+") || l.contains("загрузк") || l.contains("добавить файл") || l.contains("upload") || l.contains("add files")) return n;
+        }
+        for (int i = 0; i < n.getChildCount(); i++) {
+            AccessibilityNodeInfo f = findPlus(n.getChild(i), depth + 1);
+            if (f != null) return f;
+        }
+        return null;
     }
 
     /** Шаг проверки: если он упадёт, в отчёте будет причина, а не обрыв */
@@ -117,6 +246,7 @@ final class PasteProbe {
         if (!armed(svc)) { done("Время вышло"); return; }
         List<AccessibilityNodeInfo> roots = roots();
         if (roots.isEmpty()) { handler.postDelayed(safe(this::findCodeTab), 500); return; }
+        if (full) readUrl(roots);
         if (!urlLogged) {
             AccessibilityNodeInfo bar = findById(roots, "url_bar");
             if (bar != null) {
@@ -137,7 +267,7 @@ final class PasteProbe {
             return;
         }
         // Canvas мог остаться свёрнутым в ленте чата — пробуем «Открыть»
-        if (!openTried && elapsed() > 8000) {
+        if (!openTried && (full ? System.currentTimeMillis() - codeSearchFrom : elapsed()) > 8000) {
             AccessibilityNodeInfo open = findLabel(roots, Prefs.DEFAULT_OPEN.toLowerCase().split(",\\s*"));
             if (open != null) {
                 openTried = true;
@@ -148,7 +278,8 @@ final class PasteProbe {
             lastSeenLog = elapsed() / 5000;
             log("Ищу «Код». Видно: " + seenLabels(roots));
         }
-        if (elapsed() > 25_000) { done("Вкладка «Код» не найдена. Видно: " + seenLabels(roots)); return; }
+        long waited = full ? System.currentTimeMillis() - codeSearchFrom : elapsed();
+        if (waited > (full ? 120_000 : 25_000)) { done("Вкладка «Код» не найдена. Видно: " + seenLabels(roots)); return; }
         handler.postDelayed(safe(this::findCodeTab), 500);
     }
 
@@ -268,7 +399,7 @@ final class PasteProbe {
     /** Заглушка работает — в предпросмотре её кнопка «Установить переводчик» (или уже сам переводчик) */
     private void checkPreview() {
         List<AccessibilityNodeInfo> roots = roots();
-        if (findLabel(roots, TRANSLATOR) != null) { done("ПРЕДПРОСМОТР: открыт переводчик — всё работает"); return; }
+        if (findLabel(roots, TRANSLATOR) != null) { log("ПРЕДПРОСМОТР: открыт переводчик"); succeed(); return; }
         AccessibilityNodeInfo install = findLabel(roots, INSTALL);
         if (install != null) {
             log("ПРЕДПРОСМОТР: заглушка работает, старый код выключен. Нажимаю «" + labelOf(install) + "»: "
@@ -282,9 +413,23 @@ final class PasteProbe {
 
     private void checkTranslator() {
         List<AccessibilityNodeInfo> roots = roots();
-        done(findLabel(roots, TRANSLATOR) != null
-                ? "УСПЕХ: переводчик установлен и открыт"
-                : "После «Установить» переводчик не виден. Видно: " + seenLabels(roots));
+        if (findLabel(roots, TRANSLATOR) == null) { done("После «Установить» переводчик не виден. Видно: " + seenLabels(roots)); return; }
+        succeed();
+    }
+
+    /** Переводчик открыт. В полной установке — сохраняем ссылку на чат: дальше иконка открывает его */
+    private void succeed() {
+        if (full) {
+            readUrl(roots());
+            if (chatUrl != null) {
+                Prefs.get(svc).edit().putString(Prefs.URL, chatUrl).apply();
+                done("УСПЕХ: переводчик установлен, ссылка сохранена в раздел 1: " + chatUrl);
+            } else {
+                done("Переводчик установлен, но ссылку на чат прочитать не удалось — скопируйте её из Chrome в раздел 1");
+            }
+            return;
+        }
+        done("УСПЕХ: переводчик установлен и открыт");
     }
 
     /** Текст внутри Canvas (ниже переключателя вкладок), без полей ввода: строки кода или страница предпросмотра */
