@@ -220,12 +220,37 @@ final class PasteProbe {
 
     private boolean setTextTried;
 
+    private int previewTaps;
+
     private void openPreview() {
         List<AccessibilityNodeInfo> roots = roots();
         AccessibilityNodeInfo tab = findLabel(roots, PREVIEW_TABS);
         if (tab == null) { done("Вкладка «Предпросмотр» не найдена. Видно: " + seenLabels(roots)); return; }
-        log("Предпросмотр: " + (svc.tapCenter(tab) ? "ок" : "не нажалась"));
-        handler.postDelayed(safe(this::expand), 1500);
+        // Сначала убираем курсор из редактора: иначе первое касание уходит на то, чтобы закрыть клавиатуру
+        if (previewTaps == 0 && editor != null) editor.performAction(AccessibilityNodeInfo.ACTION_CLEAR_FOCUS);
+        previewTaps++;
+        boolean ok = previewTaps == 2 ? svc.click(tab) : svc.tapCenter(tab);
+        log("Предпросмотр, попытка " + previewTaps + ": " + (ok ? "ок" : "не нажалась"));
+        handler.postDelayed(safe(this::previewOpened), 1500);
+    }
+
+    /** Переключилось ли: в предпросмотре поля ввода редактора нет */
+    private void previewOpened() {
+        boolean stillCode = editorVisible(roots());
+        if (stillCode && previewTaps < 3) { log("  всё ещё «Код» — нажимаю снова"); openPreview(); return; }
+        log(stillCode ? "  «Предпросмотр» так и не открылся" : "  открыт «Предпросмотр»");
+        expand();
+    }
+
+    private boolean editorVisible(List<AccessibilityNodeInfo> roots) {
+        List<AccessibilityNodeInfo> edits = new ArrayList<>();
+        for (AccessibilityNodeInfo r : roots) collectEditable(r, 0, edits);
+        for (AccessibilityNodeInfo n : edits) {
+            Rect b = new Rect();
+            n.getBoundsInScreen(b);
+            if (!ignored.contains(b)) return true;
+        }
+        return false;
     }
 
     /** Canvas в ленте чата маленький — разворачиваем во весь экран, тогда кнопки внутри видны */
@@ -312,6 +337,7 @@ final class PasteProbe {
         setTextTried = false;
         codeTries = 0;
         previewTries = 0;
+        previewTaps = 0;
         ignored.clear();
         contentTop = 0;
         handler.removeCallbacksAndMessages(null);
