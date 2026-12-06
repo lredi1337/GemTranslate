@@ -1521,7 +1521,9 @@ try{if(window.__gtInner&&parent!==window){var gtPn=parent.navigator;['mediaDevic
          * привязанное к аккаунту. Локальная копия — для мгновенного старта, облачная — между запусками.
          */
         const CLOUD_KEYS = new Set(['yx_ai_translator_langs', 'yx_ai_translator_mode', 'yx_ai_translator_history',
-            'yx_ai_translator_recent_langs', 'yx_ai_translator_prefs', 'yx_ai_translator_dialog', 'yx_ai_translator_dialog_log', 'yx_ai_translator_session', 'yx_ai_translator_model', 'yx_ai_translator_tts_engine']);
+            'yx_ai_translator_recent_langs', 'yx_ai_translator_prefs', 'yx_ai_translator_dialog', 'yx_ai_translator_dialog_log', 'yx_ai_translator_session', 'yx_ai_translator_model', 'yx_ai_translator_tts_engine',
+            // Настройки из ⚙: подсказки сверху, тема, что показывать под переводом. Без облака сбрасывались при каждом запуске
+            'gt.toasts', 'gt.theme', 'gt.infoPrefs']);
         const LOCAL_TS_KEY = 'yx_ai_translator_ts';
         // Пока человек ничего не нажал, записи — это значения по умолчанию при запуске: они не должны затирать облако
         let userActed = false;
@@ -1606,7 +1608,10 @@ try{if(window.__gtInner&&parent!==window){var gtPn=parent.navigator;['mediaDevic
                     const data = d.data();
                     if (key === UPDATE_DOC) { updateDoc = data; return; }
                     if (!CLOUD_KEYS.has(key) || !data || typeof data.ts !== 'number') return;
-                    if (data.ts <= localStamp(key)) return; // локальное новее — его и отправим ниже
+                    // Локальное новее — его и отправим ниже. При равном времени всё равно применяем: после обновления
+                    // из настроек вставленная версия уже положила это в общую память, а новая (во вложенном окне)
+                    // ещё показывает значения по умолчанию — и первым же нажатием затёрла бы ими облако
+                    if (data.ts < localStamp(key)) return;
                     try {
                         if (data.v == null) localStorage.removeItem(key);
                         else localStorage.setItem(key, data.v);
@@ -5566,11 +5571,13 @@ ${langHint}
             els.settingsModal.addEventListener('click', (e) => { if (e.target === els.settingsModal) closeSettings(); });
             document.querySelectorAll('.theme-option').forEach(b => b.addEventListener('click', () => {
                 try { localStorage.setItem(THEME_KEY, b.dataset.theme); } catch {}
+                cloudQueue(THEME_KEY, b.dataset.theme);
                 applyTheme(b.dataset.theme);
             }));
             document.querySelectorAll('#settings-body [data-pref]').forEach(row => row.addEventListener('click', () => {
                 infoPrefs[row.dataset.pref] = !infoPrefs[row.dataset.pref];
                 try { localStorage.setItem(INFO_PREFS_KEY, JSON.stringify(infoPrefs)); } catch {}
+                cloudQueue(INFO_PREFS_KEY, JSON.stringify(infoPrefs));
                 renderSettings();
                 setModelInfo(infoLast);
             }));
@@ -5578,6 +5585,7 @@ ${langHint}
             document.getElementById('st-toasts-row').addEventListener('click', () => {
                 toastsEnabled = !toastsEnabled;
                 try { localStorage.setItem(TOASTS_KEY, toastsEnabled ? 'on' : 'off'); } catch {}
+                cloudQueue(TOASTS_KEY, toastsEnabled ? 'on' : 'off');
                 if (!toastsEnabled) hideToast();
                 renderSettings();
             });
@@ -7808,7 +7816,20 @@ ${langHint}
             window.addEventListener('pagehide', () => { saveSessionNow(); flushCloud(); });
         }
 
+        /** Настройки из ⚙ (подсказки, тема, что под переводом) — заново из памяти: облако могло прислать сохранённые */
+        function restoreUiPrefs() {
+            try { toastsEnabled = localStorage.getItem(TOASTS_KEY) !== 'off'; } catch {}
+            if (!toastsEnabled) hideToast();
+            try { Object.assign(infoPrefs, JSON.parse(localStorage.getItem(INFO_PREFS_KEY) || '{}')); } catch {}
+            let theme = 'plastic';
+            try { theme = localStorage.getItem(THEME_KEY) || 'plastic'; } catch {}
+            applyTheme(theme);
+            renderSettings();
+            setModelInfo(infoLast);
+        }
+
         function applyStoredState() {
+            restoreUiPrefs();
             restoreSettings();
             syncLanguageUI();
             loadHistory();
