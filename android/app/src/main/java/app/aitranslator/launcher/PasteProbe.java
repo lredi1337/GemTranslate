@@ -225,7 +225,15 @@ final class PasteProbe {
         AccessibilityNodeInfo tab = findLabel(roots, PREVIEW_TABS);
         if (tab == null) { done("Вкладка «Предпросмотр» не найдена. Видно: " + seenLabels(roots)); return; }
         log("Предпросмотр: " + (svc.tapCenter(tab) ? "ок" : "не нажалась"));
-        handler.postDelayed(safe(this::checkPreview), 3000);
+        handler.postDelayed(safe(this::expand), 1500);
+    }
+
+    /** Canvas в ленте чата маленький — разворачиваем во весь экран, тогда кнопки внутри видны */
+    private void expand() {
+        List<AccessibilityNodeInfo> roots = roots();
+        AccessibilityNodeInfo full = findLabel(roots, Prefs.DEFAULT_EXPAND.toLowerCase().split(",\\s*"));
+        log(full != null ? "Во весь экран: " + (svc.tapCenter(full) ? "ок" : "не нажалась") : "Кнопки «Во весь экран» нет — уже развёрнут?");
+        handler.postDelayed(safe(this::checkPreview), 2500);
     }
 
     private static final String[] INSTALL = { "установить переводчик", "установить заново", "попробовать ещё раз" };
@@ -243,7 +251,7 @@ final class PasteProbe {
             handler.postDelayed(safe(this::checkTranslator), 8000);
             return;
         }
-        if (++previewTries < 4) { handler.postDelayed(safe(this::checkPreview), 2000); return; }
+        if (++previewTries < 15) { handler.postDelayed(safe(this::checkPreview), 2000); return; }
         done("ПРЕДПРОСМОТР: кнопки «Установить переводчик» нет. Внутри Canvas: " + codeLines(roots) + ". Видно: " + seenLabels(roots));
     }
 
