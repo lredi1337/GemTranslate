@@ -450,6 +450,11 @@ textarea:focus-visible,input:focus-visible{outline:none!important}
 // чтобы не мелькнула старая версия (см. applyCloudUpdate). Ответа нет 3 с — показываем как есть
 var APP_BUILD = 1796480596972;
 try{if(!window.__gtInner&&typeof __firebase_config!=='undefined'&&__firebase_config){document.documentElement.style.visibility='hidden';window.__gtRevealTimer=setTimeout(function(){document.documentElement.style.visibility=''},3000)}}catch(e){}
+
+// Обновление открыто во вложенном окне (window.__gtInner): микрофон, камеру и распознавание речи берём у окна Canvas.
+// Разрешения Gemini выдаёт только ему — во вложенном окне запрос не показывался вовсе («нажмите ещё раз», а окна нет).
+// Делает это сама новая версия, поэтому работает при любой вставленной версии. До скриптов переводчика: он берёт SpeechRecognition при запуске
+try{if(window.__gtInner&&parent!==window){var gtPn=parent.navigator;['mediaDevices','permissions'].forEach(function(k){if(gtPn[k])Object.defineProperty(navigator,k,{configurable:true,get:function(){return gtPn[k]}})});var gtSR=parent.SpeechRecognition||parent.webkitSpeechRecognition;if(gtSR){window.SpeechRecognition=gtSR;window.webkitSpeechRecognition=gtSR}}}catch(e){}
 </script>
 </head>
 <body class="bg-yx-panel text-slate-100 font-sans w-full overflow-hidden select-none">
