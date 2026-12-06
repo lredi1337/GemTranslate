@@ -27,8 +27,12 @@ final class PasteProbe {
     static final String UNTIL = "probe_until";
     static final String LOG = "probe_log";
 
-    static final String MARK = "GT-ВСТАВЛЕНО";
-    static final String PASTE_TEXT = "<p>" + MARK + "</p>";
+    /**
+     * Что вставляем в начало кода Canvas: заглушка загрузчика одной строкой. Стереть старый код служба не может
+     * (редактор не отдаёт ей текст), поэтому в конце — <plaintext hidden>: всё после него до конца файла
+     * становится невидимым текстом, и старый код не выполняется. Этот тег нельзя закрыть
+     */
+    static final String PASTE_TEXT = "<!DOCTYPE html><html lang=\"ru\"><head><meta charset=\"UTF-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\"><title>Переводчик</title></head><body style=\"margin:0;background:#151518\"><script>/* хранилище Canvas: __firebase_config __initial_auth_token __app_id */ const apiKey = \"\";(async()=>{for(const u of['https://raw.githubusercontent.com/lredi1337/GemTranslate/test-new-features/boot.js','https://cdn.jsdelivr.net/gh/lredi1337/GemTranslate@test-new-features/boot.js']){try{const r=await fetch(u+'?t='+Date.now());if(!r.ok)continue;const s=document.createElement('script');s.textContent=await r.text();document.body.appendChild(s);return;}catch(e){}}document.body.innerHTML='<p style=\"color:#fff;text-align:center;margin-top:40vh\">Нет связи с GitHub. Откройте ещё раз.</p>';})();</script><plaintext hidden>";
     private static final long WINDOW_MS = 75_000;
 
     static final String[] BROWSERS = { "com.android.chrome", "com.chrome.beta", "com.chrome.dev", "com.chrome.canary" };
@@ -203,52 +207,18 @@ final class PasteProbe {
 
     private void selectAll() {
         editor.refresh();
-        before = str(editor.getText());
-        log("В поле редактора после фокуса: [" + before.length() + "] " + preview(before) + ", фокус: " + editor.isFocused());
-        int n = before.length();
-        Bundle a = new Bundle();
-        a.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0);
-        a.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, n);
-        boolean ok = editor.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, a);
-        log("Выделить 0…" + n + ": " + (ok ? "принято" : "отказ"));
-        handler.postDelayed(safe(() -> {
-            editor.refresh();
-            log("  выделено: " + editor.getTextSelectionStart() + "…" + editor.getTextSelectionEnd());
-            boolean pasted = editor.performAction(AccessibilityNodeInfo.ACTION_PASTE);
-            log("Вставить: " + (pasted ? "принято" : "отказ"));
-            handler.postDelayed(safe(this::afterPaste), 1200);
-        }), 500);
+        log("В поле редактора после фокуса: [" + len(editor.getText()) + "], фокус: " + editor.isFocused());
+        boolean pasted = editor.performAction(AccessibilityNodeInfo.ACTION_PASTE);
+        log("Вставить заглушку в начало кода (" + PASTE_TEXT.length() + " символов): " + (pasted ? "принято" : "отказ"));
+        if (!pasted) {
+            Bundle a = new Bundle();
+            a.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, PASTE_TEXT);
+            log("Пробую «записать текст»: " + (editor.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, a) ? "принято" : "отказ"));
+        }
+        handler.postDelayed(safe(this::openPreview), 1500);
     }
 
     private boolean setTextTried;
-
-    private void afterPaste() {
-        List<AccessibilityNodeInfo> roots = roots();
-        editor.refresh();
-        log("Поле редактора: [" + len(editor.getText()) + "] " + preview(editor.getText()));
-        String code = codeLines(roots);
-        log("Код на экране: " + code);
-        String low = code.toLowerCase();
-        boolean hasMark = low.contains("gt-вставлено");
-        boolean hasOld = low.contains(OLD_MARK);
-        if (hasMark && !hasOld) {
-            log("РЕДАКТОР: заменено целиком");
-            handler.postDelayed(safe(this::openPreview), 800);
-            return;
-        }
-        if (hasMark) log("РЕДАКТОР: метка вставилась, но старый код остался");
-        if (!setTextTried) {
-            setTextTried = true;
-            Bundle a = new Bundle();
-            a.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, PASTE_TEXT);
-            boolean ok = editor.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, a);
-            log("Пробую «записать текст» в поле редактора: " + (ok ? "принято" : "отказ"));
-            handler.postDelayed(safe(this::afterPaste), 1200);
-            return;
-        }
-        log(hasMark ? "РЕДАКТОР: остался старый код" : "РЕДАКТОР: метка не появилась");
-        handler.postDelayed(safe(this::openPreview), 800);
-    }
 
     private void openPreview() {
         List<AccessibilityNodeInfo> roots = roots();
@@ -258,11 +228,30 @@ final class PasteProbe {
         handler.postDelayed(safe(this::checkPreview), 3000);
     }
 
+    private static final String[] INSTALL = { "установить переводчик", "установить заново", "попробовать ещё раз" };
+    private static final String[] TRANSLATOR = { Prefs.WARMUP_LABEL, "быстрый перевод", "введите текст", "quick translation" };
+    private int previewTries;
+
+    /** Заглушка работает — в предпросмотре её кнопка «Установить переводчик» (или уже сам переводчик) */
     private void checkPreview() {
-        String shown = codeLines(roots());
-        String low = shown.toLowerCase();
-        done("ПРЕДПРОСМОТР: " + shown + " → метка " + (low.contains("gt-вставлено") ? "ЕСТЬ" : "не найдена")
-                + ", старое " + (low.contains(OLD_MARK) ? "ОСТАЛОСЬ" : "не найдено"));
+        List<AccessibilityNodeInfo> roots = roots();
+        if (findLabel(roots, TRANSLATOR) != null) { done("ПРЕДПРОСМОТР: открыт переводчик — всё работает"); return; }
+        AccessibilityNodeInfo install = findLabel(roots, INSTALL);
+        if (install != null) {
+            log("ПРЕДПРОСМОТР: заглушка работает, старый код выключен. Нажимаю «" + labelOf(install) + "»: "
+                    + (svc.tapCenter(install) ? "ок" : "не вышло"));
+            handler.postDelayed(safe(this::checkTranslator), 8000);
+            return;
+        }
+        if (++previewTries < 4) { handler.postDelayed(safe(this::checkPreview), 2000); return; }
+        done("ПРЕДПРОСМОТР: кнопки «Установить переводчик» нет. Внутри Canvas: " + codeLines(roots) + ". Видно: " + seenLabels(roots));
+    }
+
+    private void checkTranslator() {
+        List<AccessibilityNodeInfo> roots = roots();
+        done(findLabel(roots, TRANSLATOR) != null
+                ? "УСПЕХ: переводчик установлен и открыт"
+                : "После «Установить» переводчик не виден. Видно: " + seenLabels(roots));
     }
 
     /** Текст внутри Canvas (ниже переключателя вкладок), без полей ввода: строки кода или страница предпросмотра */
@@ -278,8 +267,7 @@ final class PasteProbe {
         if (!t.isEmpty() && !n.isEditable() && n.isVisibleToUser() && n.getChildCount() == 0) {
             Rect b = new Rect();
             n.getBoundsInScreen(b);
-            boolean gt = t.toLowerCase().contains("gt-");
-            if (b.top > contentTop && gt && !out.contains(t)) out.add(t);
+            if (b.top > contentTop && t.length() <= 80 && !out.contains(t)) out.add(t);
         }
         for (int i = 0; i < n.getChildCount(); i++) content(n.getChild(i), depth + 1, out);
     }
@@ -315,6 +303,7 @@ final class PasteProbe {
         running = false;
         setTextTried = false;
         codeTries = 0;
+        previewTries = 0;
         ignored.clear();
         contentTop = 0;
         handler.removeCallbacksAndMessages(null);
