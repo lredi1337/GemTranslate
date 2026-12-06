@@ -122,6 +122,11 @@ final class PasteProbe {
         }
         AccessibilityNodeInfo code = findLabel(roots, CODE_TABS);
         if (code != null) {
+            // Поля ввода до открытия кода — это поле чата: их не трогаем
+            List<AccessibilityNodeInfo> pre = new ArrayList<>();
+            for (AccessibilityNodeInfo r : roots) collectEditable(r, 0, pre);
+            for (AccessibilityNodeInfo n : pre) { Rect b = new Rect(); n.getBoundsInScreen(b); ignored.add(b); }
+            log("Полей ввода до «Код»: " + pre.size() + " (не трогаю)");
             log("Вкладка «Код» найдена, нажимаю: " + (svc.click(code) ? "ок" : "не нажалась"));
             codeTries = 1;
             handler.postDelayed(safe(this::inspectEditor), 2000);
@@ -145,63 +150,62 @@ final class PasteProbe {
 
     private AccessibilityNodeInfo editor;
     private String before = "";
-
     private int codeTries;
+    /** Поля ввода, которые были до открытия кода (поле чата) — их не трогаем */
+    private final List<Rect> ignored = new ArrayList<>();
+    /** Низ переключателя «Код / Предпросмотр»: всё, что ниже, — содержимое Canvas */
+    private int contentTop;
 
     private void inspectEditor() {
         List<AccessibilityNodeInfo> roots = roots();
+        AccessibilityNodeInfo tab = findLabel(roots, CODE_TABS);
+        if (tab != null) {
+            Rect tb = new Rect();
+            tab.getBoundsInScreen(tb);
+            contentTop = tb.bottom;
+        }
         List<AccessibilityNodeInfo> edits = new ArrayList<>();
         for (AccessibilityNodeInfo r : roots) collectEditable(r, 0, edits);
-        log("Редактируемых полей: " + edits.size());
+        log("Редактируемых полей: " + edits.size() + ", содержимое Canvas ниже y=" + contentTop);
         editor = null;
         for (AccessibilityNodeInfo n : edits) {
             Rect b = new Rect();
             n.getBoundsInScreen(b);
-            CharSequence hint = n.getHintText();
-            log("  поле " + n.getClassName() + " " + b.width() + "×" + b.height() + " y=" + b.top
-                    + (hint != null ? " подсказка: " + preview(hint) : "")
+            boolean old = ignored.contains(b);
+            log("  поле " + b.width() + "×" + b.height() + " y=" + b.top + (old ? " (было до «Код» — не трогаю)" : "")
                     + " текст[" + len(n.getText()) + "]: " + preview(n.getText()));
-            // Редактор — поле, где виден код тестового Canvas. Поле чата («Спросить Gemini») не трогаем никогда
-            if (editor == null && Prefs.normalize(n.getText()).contains(OLD_MARK)) editor = n;
+            if (editor == null && !old && !Prefs.normalize(n.getText()).contains("gt-вставлено")) editor = n;
         }
+        log("  код на экране: " + codeLines(roots));
         if (editor == null) {
-            // Где виден код, если не в редактируемом поле — чтобы понять, как устроен редактор
-            List<String> holders = new ArrayList<>();
-            for (AccessibilityNodeInfo r : roots) holders(r, 0, holders);
-            log("  «" + OLD_MARK + "» видно в: " + (holders.isEmpty() ? "нигде" : String.join(" | ", holders)));
-            AccessibilityNodeInfo tab = findLabel(roots, CODE_TABS);
             if (codeTries == 1 && tab != null) {
+                // Код не открылся: запоминаем поля, что есть сейчас (это поле чата), и касаемся «Код» пальцем
                 codeTries = 2;
                 log("Редактор не открылся — касаюсь «Код» пальцем: " + (svc.tapCenter(tab) ? "ок" : "не вышло"));
                 handler.postDelayed(safe(this::inspectEditor), 2000);
                 return;
             }
-            done("Редактор кода не найден — в чат ничего не вставляю. Видно: " + seenLabels(roots));
+            done("Редактор кода не найден — в чат ничего не вставляю");
             return;
         }
-        before = str(editor.getText());
         log("Редактор найден. Команды: " + actions(editor));
-        svc.click(editor);
-        editor.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
-        ClipboardManager cm = (ClipboardManager) svc.getSystemService(Context.CLIPBOARD_SERVICE);
-        if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("gt", PASTE_TEXT));
-        handler.postDelayed(safe(this::selectAll), 700);
-    }
-
-    /** Все элементы, где видна метка старого кода: класс, можно ли редактировать, команды */
-    private static void holders(AccessibilityNodeInfo n, int depth, List<String> out) {
-        if (n == null || depth > 80 || out.size() >= 8) return;
-        if (Prefs.normalize(n.getText()).contains(OLD_MARK) || Prefs.normalize(n.getContentDescription()).contains(OLD_MARK)) {
-            Rect b = new Rect();
-            n.getBoundsInScreen(b);
-            out.add(n.getClassName() + (n.isEditable() ? " (редактируемое)" : "") + " y=" + b.top + " [" + actions(n) + "]: " + preview(n.getText()));
-        }
-        for (int i = 0; i < n.getChildCount(); i++) holders(n.getChild(i), depth + 1, out);
+        // Курсор — в строку кода (касание по видимой строке), затем фокус в поле ввода редактора
+        AccessibilityNodeInfo line = findCodeLine(roots, OLD_MARK);
+        if (line != null) log("Касаюсь строки кода: " + (svc.tapCenter(line) ? "ок" : "не вышло"));
+        handler.postDelayed(safe(() -> {
+            editor.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
+            editor.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+            ClipboardManager cm = (ClipboardManager) svc.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("gt", PASTE_TEXT));
+            handler.postDelayed(safe(this::selectAll), 700);
+        }), 700);
     }
 
     private void selectAll() {
         editor.refresh();
-        int n = len(editor.getText());
+        before = str(editor.getText());
+        log("В поле редактора после фокуса: [" + before.length() + "] " + preview(before) + ", фокус: " + editor.isFocused());
+        int n = before.length();
         Bundle a = new Bundle();
         a.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0);
         a.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, n);
@@ -219,42 +223,89 @@ final class PasteProbe {
     private boolean setTextTried;
 
     private void afterPaste() {
+        List<AccessibilityNodeInfo> roots = roots();
         editor.refresh();
-        String now = str(editor.getText());
-        log("Текст после: [" + now.length() + "] " + preview(now));
-        boolean hasMark = now.contains(MARK);
-        boolean leftovers = hasMark && !now.trim().equals(PASTE_TEXT);
-        if (hasMark) {
-            log(leftovers ? "Метка есть, но рядом остался старый текст" : "РЕДАКТОР: заменено целиком");
+        log("Поле редактора: [" + len(editor.getText()) + "] " + preview(editor.getText()));
+        String code = codeLines(roots);
+        log("Код на экране: " + code);
+        String low = code.toLowerCase();
+        boolean hasMark = low.contains("gt-вставлено");
+        boolean hasOld = low.contains(OLD_MARK);
+        if (hasMark && !hasOld) {
+            log("РЕДАКТОР: заменено целиком");
             handler.postDelayed(safe(this::openPreview), 800);
             return;
         }
+        if (hasMark) log("РЕДАКТОР: метка вставилась, но старый код остался");
         if (!setTextTried) {
             setTextTried = true;
             Bundle a = new Bundle();
             a.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, PASTE_TEXT);
             boolean ok = editor.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, a);
-            log("Вставка не сработала, пробую «записать текст»: " + (ok ? "принято" : "отказ"));
+            log("Пробую «записать текст» в поле редактора: " + (ok ? "принято" : "отказ"));
             handler.postDelayed(safe(this::afterPaste), 1200);
             return;
         }
-        log("РЕДАКТОР: метка не появилась (было: " + preview(before) + ")");
+        log(hasMark ? "РЕДАКТОР: остался старый код" : "РЕДАКТОР: метка не появилась");
         handler.postDelayed(safe(this::openPreview), 800);
     }
 
     private void openPreview() {
         List<AccessibilityNodeInfo> roots = roots();
         AccessibilityNodeInfo tab = findLabel(roots, PREVIEW_TABS);
-        if (tab == null) { done("Вкладка предпросмотра не найдена. Видно: " + seenLabels(roots)); return; }
-        log("Предпросмотр: " + (svc.click(tab) ? "ок" : "не нажалась"));
+        if (tab == null) { done("Вкладка «Предпросмотр» не найдена. Видно: " + seenLabels(roots)); return; }
+        log("Предпросмотр: " + (svc.tapCenter(tab) ? "ок" : "не нажалась"));
         handler.postDelayed(safe(this::checkPreview), 3000);
     }
 
     private void checkPreview() {
-        List<AccessibilityNodeInfo> roots = roots();
-        boolean mark = containsText(roots, "gt-вставлено");
-        boolean old = containsText(roots, OLD_MARK) || containsText(roots, "hello world");
-        done("ПРЕДПРОСМОТР: метка " + (mark ? "ЕСТЬ" : "не найдена") + ", старый текст " + (old ? "ОСТАЛСЯ" : "не найден"));
+        String shown = codeLines(roots());
+        String low = shown.toLowerCase();
+        done("ПРЕДПРОСМОТР: " + shown + " → метка " + (low.contains("gt-вставлено") ? "ЕСТЬ" : "не найдена")
+                + ", старое " + (low.contains(OLD_MARK) ? "ОСТАЛОСЬ" : "не найдено"));
+    }
+
+    /** Текст внутри Canvas (ниже переключателя вкладок), без полей ввода: строки кода или страница предпросмотра */
+    private String codeLines(List<AccessibilityNodeInfo> roots) {
+        List<String> out = new ArrayList<>();
+        for (AccessibilityNodeInfo r : roots) content(r, 0, out);
+        return out.isEmpty() ? "пусто" : String.join(" | ", out);
+    }
+
+    private void content(AccessibilityNodeInfo n, int depth, List<String> out) {
+        if (n == null || depth > 80 || out.size() >= 12) return;
+        String t = str(n.getText()).trim();
+        if (!t.isEmpty() && !n.isEditable() && n.isVisibleToUser() && n.getChildCount() == 0) {
+            Rect b = new Rect();
+            n.getBoundsInScreen(b);
+            boolean gt = t.toLowerCase().contains("gt-");
+            if (b.top > contentTop && gt && !out.contains(t)) out.add(t);
+        }
+        for (int i = 0; i < n.getChildCount(); i++) content(n.getChild(i), depth + 1, out);
+    }
+
+    /** Видимая строка кода с меткой — по ней касаемся, чтобы поставить курсор в редактор */
+    private AccessibilityNodeInfo findCodeLine(List<AccessibilityNodeInfo> roots, String mark) {
+        for (AccessibilityNodeInfo r : roots) {
+            AccessibilityNodeInfo f = findCodeLine(r, mark, 0);
+            if (f != null) return f;
+        }
+        return null;
+    }
+
+    private AccessibilityNodeInfo findCodeLine(AccessibilityNodeInfo n, String mark, int depth) {
+        if (n == null || depth > 80) return null;
+        String t = Prefs.normalize(n.getText());
+        if (t.contains("<p>" + mark) && !n.isEditable() && n.isVisibleToUser()) {
+            Rect b = new Rect();
+            n.getBoundsInScreen(b);
+            if (b.top > contentTop && b.bottom < svc.getResources().getDisplayMetrics().heightPixels) return n;
+        }
+        for (int i = 0; i < n.getChildCount(); i++) {
+            AccessibilityNodeInfo f = findCodeLine(n.getChild(i), mark, depth + 1);
+            if (f != null) return f;
+        }
+        return null;
     }
 
     private void done(String result) {
@@ -264,6 +315,8 @@ final class PasteProbe {
         running = false;
         setTextTried = false;
         codeTries = 0;
+        ignored.clear();
+        contentTop = 0;
         handler.removeCallbacksAndMessages(null);
         // Возвращаемся в настройки — там отчёт
         handler.postDelayed(() -> {
