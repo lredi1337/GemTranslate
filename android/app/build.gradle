@@ -7,11 +7,11 @@ android {
     compileSdk 34
 
     defaultConfig {
-        applicationId 'app.aitranslator.launcher'
+        applicationId 'app.aitranslator.launcher.test'
         minSdk 26
         targetSdk 34
         versionCode 21
-        versionName '1.20'
+        versionName '1.20-test'
     }
 
     // Ключ подписи в репозитории не хранится. Сборка в GitHub берёт его из зашифрованных Secrets

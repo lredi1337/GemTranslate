@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Переводчик</title></head>
+<body style="margin:0;background:#151518">
+<script>
+// Хранилище Canvas: __firebase_config, __initial_auth_token, __app_id
+const apiKey = "";
+(async () => {
+  for (const u of ['https://raw.githubusercontent.com/lredi1337/GemTranslate/test-new-features/boot.js', 'https://cdn.jsdelivr.net/gh/lredi1337/GemTranslate@test-new-features/boot.js']) {
+    try {
+      const r = await fetch(u + '?t=' + Date.now());
+      if (!r.ok) continue;
+      const s = document.createElement('script');
+      s.textContent = await r.text();
+      document.body.appendChild(s);
+      return;
+    } catch (e) {}
+  }
+  document.body.innerHTML = '<p style="color:#fff;text-align:center;margin-top:40vh">Нет связи с GitHub. Откройте ещё раз.</p>';
+})();
+</script>
+</body>
+</html>

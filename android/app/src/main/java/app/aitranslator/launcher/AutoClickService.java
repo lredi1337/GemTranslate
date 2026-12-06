@@ -79,6 +79,13 @@ public class AutoClickService extends AccessibilityService {
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
         if (isArmed()) schedule(120);
+        if (PasteProbe.armed(this)) probe().begin(); // ТЕСТ: вставка кода в Canvas (настройки → «ТЕСТ»)
+    }
+
+    private PasteProbe probe;
+    PasteProbe probe() {
+        if (probe == null) probe = new PasteProbe(this);
+        return probe;
     }
 
     @Override
@@ -881,7 +888,7 @@ public class AutoClickService extends AccessibilityService {
     private static final java.util.regex.Pattern NAV_WORDS =
             java.util.regex.Pattern.compile("навигац|меню|navigation|menu|drawer|боков");
 
-    private boolean click(AccessibilityNodeInfo node) {
+    boolean click(AccessibilityNodeInfo node) {
         for (AccessibilityNodeInfo c = node; c != null; c = c.getParent()) {
             if (c.isClickable()) {
                 if (c.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;

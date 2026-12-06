@@ -37,6 +37,8 @@ public class SetupActivity extends Activity {
     private TextView autoToggleStatus;
     private TextView lastRun;
     private TextView seenList;
+    private EditText probeUrl;
+    private TextView probeLog;
     /** Куда добавляются элементы: текущая карточка */
     private LinearLayout box;
 
@@ -92,6 +94,32 @@ public class SetupActivity extends Activity {
         subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         subtitle.setPadding(dp(4), dp(2), dp(4), dp(12));
         page.addView(subtitle);
+
+        // ТЕСТ: может ли служба сама заменить код Canvas в Chrome
+        card(page, "Т", "ТЕСТ: вставка кода в Canvas");
+        text("Создайте в Chrome на gemini.google.com НОВЫЙ чат с Canvas (не тот, где ваш переводчик: его код будет заменён), "
+                + "например запросом: «Сделай Canvas, код — ровно одна строка: <p>GT-ПУСТО</p>». Скопируйте адрес этого чата "
+                + "и вставьте сюда. Служба должна быть включена.");
+        probeUrl = field(p.getString(PasteProbe.TEST_URL, ""), "https://gemini.google.com/app/…", InputType.TYPE_TEXT_VARIATION_URI);
+        secondary("Вставить из буфера", v -> {
+            ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            ClipData clip = cm == null ? null : cm.getPrimaryClip();
+            if (clip != null && clip.getItemCount() > 0 && clip.getItemAt(0).getText() != null) {
+                probeUrl.setText(clip.getItemAt(0).getText().toString().trim());
+            } else {
+                toast("Буфер пуст");
+            }
+        });
+        secondary("Проверить вставку", v -> {
+            String u = probeUrl.getText().toString().trim();
+            if (!u.startsWith("https://")) { toast("Вставьте ссылку на тестовый чат"); return; }
+            if (!Prefs.serviceEnabled(this)) { toast("Сначала включите службу (раздел 2)"); return; }
+            if (u.equals(Prefs.url(this))) { toast("Это ссылка на ваш рабочий переводчик — нужен отдельный тестовый чат"); return; }
+            PasteProbe.start(this, u);
+        });
+        label("Отчёт (можно выделить и скопировать)");
+        probeLog = code("");
+        probeLog.setTextIsSelectable(true);
 
         // 1. Ссылка
         card(page, "1", "Ссылка на чат с переводчиком");
@@ -211,6 +239,7 @@ public class SetupActivity extends Activity {
         String seen = p.getString(Prefs.SEEN, "");
         lastRun.setText(p.getString(Prefs.LAST_RESULT, "Ещё не запускали"));
         seenList.setText(seen.isEmpty() ? "—" : seen);
+        probeLog.setText(p.getString(PasteProbe.LOG, "Ещё не запускали"));
     }
 
     private boolean save() {
