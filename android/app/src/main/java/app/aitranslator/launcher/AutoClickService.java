@@ -681,7 +681,7 @@ public class AutoClickService extends AccessibilityService {
     }
 
     /** Касание «пальцем» по центру узла */
-    private boolean tapCenter(AccessibilityNodeInfo node) {
+    boolean tapCenter(AccessibilityNodeInfo node) {
         Rect r = new Rect();
         node.getBoundsInScreen(r);
         if (r.isEmpty()) return false;
