@@ -22,14 +22,14 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:allowBackup="true">
 
-        <!-- Нажатие на иконку: открыть чат и попросить службу нажать кнопки. Своего экрана нет.
-             Gemini открывается в задаче ярлыка: следующее нажатие на иконку просто выводит её на экран, как есть
-             (переводчик без перезагрузки), а в «Недавних» она видна под именем ярлыка -->
+        <!-- Нажатие на иконку: открыть чат и попросить службу нажать кнопки. Своего экрана и своей задачи нет:
+             Gemini всегда живёт в своей задаче, повторное нажатие на иконку снова запускает ярлык (и возврат через «Недавние») -->
         <activity
             android:name=".LaunchActivity"
             android:exported="true"
+            android:excludeFromRecents="true"
             android:noHistory="true"
-            android:taskAffinity="app.aitranslator.launcher.translator"
+            android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

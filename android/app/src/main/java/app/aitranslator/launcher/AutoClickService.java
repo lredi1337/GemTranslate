@@ -431,7 +431,7 @@ public class AutoClickService extends AccessibilityService {
             if (!geminiSeen) step("Gemini");
             geminiSeen = true;
             lastGeminiAt = now;
-        } else if (geminiSeen && now - lastGeminiAt > 1500) {
+        } else if (geminiSeen && now - lastGeminiAt > 1500 && !isResume()) { // при возврате у «Недавних» свои сроки
             cancelLaunch("Запуск прерван: Gemini закрыт или свёрнут");
             return;
         } else if (!geminiSeen && now - armedAt > 12_000) {
@@ -526,7 +526,8 @@ public class AutoClickService extends AccessibilityService {
     private void handleResume(long now, long armedAt, List<AccessibilityNodeInfo> roots) {
         // Сначала — «Недавние»: нажать на карточку Gemini, как пальцем. Так Android выводит задачу на экран,
         // ничего не посылая Gemini, и переводчик остаётся открытым (любая ссылка или значок сбрасывают его на чат)
-        if (Prefs.get(this).getBoolean(Prefs.RESUME_RECENTS, false) && recentsTappedAt == 0 && roots.isEmpty()) {
+        if (Prefs.get(this).getBoolean(Prefs.RESUME_RECENTS, false) && recentsTappedAt == 0
+                && (roots.isEmpty() || recentsOpenedAt > 0)) {
             handleRecents(now, armedAt);
             return;
         }
@@ -561,8 +562,15 @@ public class AutoClickService extends AccessibilityService {
             boolean bigWeb = bigWebView(roots);
             long waited = now - resumeGeminiAt;
             if (waited > (bigWeb ? RESUME_WEB_WAIT_MS : Prefs.RESUME_WAIT_MS)) {
+                // Gemini вышел сам (не через «Недавние»), а переводчика не видно — пробуем карточку в «Недавних»,
+                // прежде чем открывать ссылку заново
+                if (Prefs.get(this).getBoolean(Prefs.RESUME_RECENTS, false) && recentsOpenedAt == 0) {
+                    handleRecents(now, armedAt);
+                    return;
+                }
                 List<String> shown = new ArrayList<>(seen);
-                resumeNote = "Gemini вернулся за " + (resumeGeminiAt - armedAt) / 100 / 10.0 + " с, но "
+                resumeNote = (recentsTappedAt > 0 ? "нажал карточку Gemini в «Недавних»; " : "«Недавние» не открывал; ")
+                        + "Gemini вернулся за " + (resumeGeminiAt - armedAt) / 100 / 10.0 + " с, но "
                         + (bigWeb ? "окно Canvas не показало переводчик за " + waited / 100 / 10.0 + " с"
                                   : (found.canvasScreen ? "открыт экран Canvas с вкладками, а не переводчик" : "переводчика на экране не было (видимо, Gemini открыл чат)"))
                         + (shown.isEmpty() ? "" : "; видно: " + String.join(" · ", shown.subList(0, Math.min(6, shown.size()))));
@@ -605,6 +613,7 @@ public class AutoClickService extends AccessibilityService {
         AccessibilityNodeInfo card = findGeminiCard();
         if (card != null && click(card)) {
             recentsTappedAt = now;
+            resumeGeminiAt = 0; // ждём переводчик заново — с момента нажатия карточки
             step("карточка Gemini");
             schedule(150);
             return;

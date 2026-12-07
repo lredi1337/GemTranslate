@@ -100,29 +100,12 @@ public class LaunchActivity extends Activity {
         } else {
             Toast.makeText(this, "Автонажатие выключено — включите в настройках (долгое нажатие на иконку)", Toast.LENGTH_LONG).show();
         }
-        if (!openChatHere(url) && !openChat(this, url)) {
+        if (!openChat(this, url)) {
             Toast.makeText(this, "Не удалось открыть ссылку — проверьте её в настройках", Toast.LENGTH_LONG).show();
             startActivity(new Intent(this, SetupActivity.class));
         }
         finish();
         overridePendingTransition(0, 0);
-    }
-
-    /**
-     * Открыть чат в задаче ярлыка (без FLAG_ACTIVITY_NEW_TASK): тогда следующее нажатие на иконку ярлыка
-     * Android обработает как обычно — выведет эту задачу с переводчиком на экран, не запуская ярлык и не трогая Gemini.
-     * Если Gemini всё равно уйдёт в свою задачу — ничего не теряем, всё работает как раньше
-     */
-    private boolean openChatHere(String url) {
-        Intent intent = chatIntent(this, url);
-        if (intent == null) return false;
-        intent.removeFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        try {
-            startActivity(intent);
-            return true;
-        } catch (RuntimeException e) {
-            return false;
-        }
     }
 
     /** Интент ссылки на чат для того приложения, что первым её примет (Gemini, затем Google); null — ни одно */
