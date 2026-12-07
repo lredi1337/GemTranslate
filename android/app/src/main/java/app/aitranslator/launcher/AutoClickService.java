@@ -526,7 +526,7 @@ public class AutoClickService extends AccessibilityService {
     private void handleResume(long now, long armedAt, List<AccessibilityNodeInfo> roots) {
         // Сначала — «Недавние»: нажать на карточку Gemini, как пальцем. Так Android выводит задачу на экран,
         // ничего не посылая Gemini, и переводчик остаётся открытым (любая ссылка или значок сбрасывают его на чат)
-        if (recentsFor == armedAt && recentsTappedAt == 0 && roots.isEmpty()) {
+        if (Prefs.get(this).getBoolean(Prefs.RESUME_RECENTS, false) && recentsTappedAt == 0 && roots.isEmpty()) {
             handleRecents(now, armedAt);
             return;
         }
@@ -546,7 +546,8 @@ public class AutoClickService extends AccessibilityService {
             // Gemini вышел, но показал чат (или экран Canvas): ссылку заново не открываем — чат уже здесь,
             // просто продолжаем как обычный запуск: заставка и нажатия «Открыть» / «Развернуть» прямо на этом экране
             if (found.open != null || found.canvasScreen || found.expand != null) {
-                resumeNote = "Gemini вернулся за " + (resumeGeminiAt - armedAt) / 100 / 10.0 + " с, но показал "
+                resumeNote = (recentsTappedAt > 0 ? "нажал карточку Gemini в «Недавних»; " : "«Недавние» не открывал; ")
+                        + "Gemini вернулся за " + (resumeGeminiAt - armedAt) / 100 / 10.0 + " с, но показал "
                         + (found.canvasScreen ? "экран Canvas с вкладками" : "чат") + ", а не переводчик";
                 Prefs.forgetTranslatorShown(this);
                 Prefs.continueAsLaunch(this);
@@ -577,8 +578,6 @@ public class AutoClickService extends AccessibilityService {
         schedule(150);
     }
 
-    /** Запуск, для которого ярлык попросил возврат через «Недавние» (см. resumeViaRecents) */
-    private long recentsFor;
     private long recentsOpenedAt;
     private long recentsTappedAt;
     /** Что служба видела в «Недавних» — для «Последнего запуска», если карточку не нашла */
@@ -587,7 +586,6 @@ public class AutoClickService extends AccessibilityService {
 
     /** Ярлык нажат, переводчик, вероятно, открыт в фоне — вернуться в него через «Недавние» */
     void resumeViaRecents() {
-        recentsFor = Prefs.get(this).getLong(Prefs.ARMED_AT, 0);
         schedule(0);
     }
 

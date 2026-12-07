@@ -82,10 +82,13 @@ final class Prefs {
                 .putString(LAST_RESULT, "Запущено, жду кнопки…").putString(SEEN, "").apply();
     }
 
+    /** Возврат идёт через «Недавние»: служба сама откроет их и нажмёт карточку Gemini (ярлык ничего Gemini не посылает) */
+    static final String RESUME_RECENTS = "resume_recents";
+
     /** Ярлык нажат, а переводчик, вероятно, ещё открыт в фоне: служба проверит это за пару секунд */
     static void armResume(Context c) {
         long now = System.currentTimeMillis();
-        get(c).edit().putLong(ARMED_AT, now).putLong(ARMED_UNTIL, now + ARM_WINDOW_MS).putBoolean(RESUME, true)
+        get(c).edit().putLong(ARMED_AT, now).putLong(ARMED_UNTIL, now + ARM_WINDOW_MS).putBoolean(RESUME, true).putBoolean(RESUME_RECENTS, true)
                 .putString(LAST_RESULT, "Возвращаюсь в открытый переводчик…").putString(SEEN, "").apply();
     }
 
