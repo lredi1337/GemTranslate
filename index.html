@@ -448,7 +448,7 @@ textarea:focus-visible,input:focus-visible{outline:none!important}
 // Номер сборки (время сборки в мс): вписывает tools/build-version.js (в GitHub — автоматически).
 // В Canvas страницу прячем, пока из хранилища Canvas не придёт ответ, есть ли установленное обновление,
 // чтобы не мелькнула старая версия (см. applyCloudUpdate). Ответа нет 3 с — показываем как есть
-var APP_BUILD = 1796527131850;
+var APP_BUILD = 1796627136966;
 try{if(!window.__gtInner&&typeof __firebase_config!=='undefined'&&__firebase_config){document.documentElement.style.visibility='hidden';window.__gtRevealTimer=setTimeout(function(){document.documentElement.style.visibility=''},3000)}}catch(e){}
 
 // Обновление открыто во вложенном окне (window.__gtInner): микрофон, камеру и распознавание речи берём у окна Canvas.
@@ -466,8 +466,10 @@ try{if(window.__gtInner&&parent!==window){var gtPn=parent.navigator;['mediaDevic
          перехватывает жест «назад», так что случайно её не нажать -->
     <!-- Подпись появляется, только когда переводчик готов принять касание (см. warmUpPermissions) —
          ярлык ищет кнопку по подписи и не касается её впустую, пока страница ещё запускается -->
+    <!-- visibility:visible — полоска остаётся доступной ярлыку, пока страница спрятана в ожидании ответа хранилища
+         (до 3 с при каждой загрузке, а Canvas загружает переводчик дважды: до и после «Разрешить») -->
     <button id="perm-warmup" type="button" tabindex="-1"
-        style="position:fixed;left:0;top:30%;width:3px;height:40%;padding:0;margin:0;border:0;opacity:0;z-index:70;background:transparent;overflow:hidden;color:transparent;font-size:1px"></button>
+        style="position:fixed;left:0;top:30%;width:3px;height:40%;padding:0;margin:0;border:0;opacity:0;z-index:70;visibility:visible;background:transparent;overflow:hidden;color:transparent;font-size:1px"></button>
 
     <div id="toast" role="status" aria-live="polite" class="fixed top-20 left-1/2 -translate-x-1/2 z-[60] transform -translate-y-6 opacity-0 transition-all duration-200 pointer-events-none flex items-center gap-2 bg-[#2B2D31] border border-[#3A3D42] text-white px-3.5 py-2 rounded-full shadow-2xl text-xs font-medium whitespace-nowrap max-w-[92vw]">
         <span id="toast-icon" class="w-2 h-2 rounded-full bg-blue-400 inline-block shrink-0"></span>
@@ -1183,6 +1185,14 @@ try{if(window.__gtInner&&parent!==window){var gtPn=parent.navigator;['mediaDevic
             f.srcdoc = code;
             f.dataset.gtBuild = '1';
             document.querySelectorAll('iframe[data-gt-build]').forEach(old => old.remove());
+            // Полоска этой (вставленной) версии больше не нужна: ярлык должен видеть только полоску новой сборки
+            const outerWarm = document.getElementById('perm-warmup');
+            if (outerWarm) {
+                outerWarm.style.visibility = 'hidden';
+                outerWarm.textContent = '';
+                outerWarm.removeAttribute('aria-label');
+                outerWarm.setAttribute('aria-hidden', 'true');
+            }
             document.documentElement.style.visibility = 'hidden';
             document.documentElement.style.overflow = 'hidden';
             (document.body || document.documentElement).appendChild(f);
@@ -4065,6 +4075,7 @@ ${sourceRule}
         function setWarmUpLabel(text) {
             const warm = document.getElementById('perm-warmup');
             if (!warm || UI_BASE !== 'ru') return;
+            if (document.querySelector('iframe[data-gt-build]')) return; // открыта новая сборка — подпись у её полоски
             warm.setAttribute('aria-label', text);
             warm.textContent = text;
         }
