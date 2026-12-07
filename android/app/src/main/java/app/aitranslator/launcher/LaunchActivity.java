@@ -79,6 +79,9 @@ public class LaunchActivity extends Activity {
                 : Prefs.skipResume(this, "служба нажатий выключена");
         if (resume != null) {
             Prefs.armResume(this);
+            // Заставка сразу: если Gemini вместо переводчика покажет чат, его не будет видно
+            AutoClickService svc = AutoClickService.instance;
+            if (svc != null) svc.showSplash();
             try {
                 startActivity(resume);
                 finish();

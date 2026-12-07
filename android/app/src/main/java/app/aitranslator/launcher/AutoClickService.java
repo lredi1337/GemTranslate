@@ -137,9 +137,9 @@ public class AutoClickService extends AccessibilityService {
         super.onServiceConnected();
         instance = this;
         // Ярлык не ждал службу и уже открыл Gemini — показываем заставку и начинаем, как только подключились
-        // (при возврате в открытый переводчик заставки нет: он и так на экране)
+        // (и при попытке возврата тоже: Gemini часто показывает сначала чат — пусть его закроет заставка)
         if (isArmed()) {
-            if (!isResume()) showSplash();
+            showSplash();
             schedule(150);
         }
     }
@@ -159,7 +159,7 @@ public class AutoClickService extends AccessibilityService {
         handler.removeCallbacks(splashFailsafe);
         handler.postDelayed(splashFailsafe, Prefs.ARM_WINDOW_MS + 30_000); // страховка: не висеть вечно
         if (splash != null) return;
-        if (!isArmed() || isResume()) return; // запуск уже закончился или отменён; при возврате заставка не нужна
+        if (!isArmed()) return; // запуск уже закончился или отменён
         // Переводчик уже показан, а проверка микрофона идёт в фоне — заставку не возвращаем
         if (revealedFor != 0 && revealedFor == Prefs.get(this).getLong(Prefs.ARMED_AT, 0)) return;
         WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
