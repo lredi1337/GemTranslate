@@ -276,6 +276,7 @@ public class AutoClickService extends AccessibilityService {
         handler.removeCallbacks(scan);
         scanPosted = false;
         Prefs.disarm(this, why);
+        restorePackages();
         resumeNote = "";
         session = 0;
         handler.removeCallbacks(splashFailsafe);
@@ -419,6 +420,9 @@ public class AutoClickService extends AccessibilityService {
             warmWasVisible = false;
             dialogWasVisible = false;
             lastWarmState = "";
+            recentsOpenedAt = 0;
+            recentsTappedAt = 0;
+            recentsLabels.clear();
         }
         // Пользователь ушёл из Gemini (домой, в другое приложение, «назад» до выхода) — запуск прерываем,
         // иначе заставка висела бы поверх всего телефона до конца ожидания
@@ -520,6 +524,12 @@ public class AutoClickService extends AccessibilityService {
      * Нет (Gemini перезапустился, открыт чат или другой экран) — открываем ссылку и запускаем обычным путём
      */
     private void handleResume(long now, long armedAt, List<AccessibilityNodeInfo> roots) {
+        // Сначала — «Недавние»: нажать на карточку Gemini, как пальцем. Так Android выводит задачу на экран,
+        // ничего не посылая Gemini, и переводчик остаётся открытым (любая ссылка или значок сбрасывают его на чат)
+        if (recentsFor == armedAt && recentsTappedAt == 0 && roots.isEmpty()) {
+            handleRecents(now, armedAt);
+            return;
+        }
         if (!roots.isEmpty()) {
             if (resumeGeminiAt < armedAt) resumeGeminiAt = now;
             List<String> openLabels = Prefs.labels(this, Prefs.OPEN_LABELS, Prefs.DEFAULT_OPEN);
@@ -528,7 +538,8 @@ public class AutoClickService extends AccessibilityService {
             for (AccessibilityNodeInfo root : roots) walk(root, 0, openLabels, expandLabels, found);
             if (found.translatorVisible && !found.canvasScreen) {
                 Prefs.markTranslatorShown(this, roots.get(0).getPackageName());
-                finish("Вернулись в уже открытый переводчик — без перезагрузки за "
+                restorePackages();
+                finish("Вернулись в уже открытый переводчик" + (recentsTappedAt > 0 ? " через «Недавние»" : "") + " — без перезагрузки за "
                         + (now - armedAt) / 100 / 10.0 + " с", 0);
                 return;
             }
@@ -557,12 +568,111 @@ public class AutoClickService extends AccessibilityService {
                 resumeFallback();
                 return;
             }
-        } else if (now - armedAt > Prefs.RESUME_WAIT_MS + 1500) {
-            resumeNote = "Gemini не вышел на экран за " + (now - armedAt) / 100 / 10.0 + " с (видимо, Android его выгрузил)";
+        } else if (now - Math.max(armedAt, recentsTappedAt) > Prefs.RESUME_WAIT_MS + 1500) {
+            resumeNote = (recentsTappedAt > 0 ? "нажал карточку Gemini в «Недавних», но " : "")
+                    + "Gemini не вышел на экран за " + (now - armedAt) / 100 / 10.0 + " с (видимо, Android его выгрузил)";
             resumeFallback();
             return;
         }
         schedule(150);
+    }
+
+    /** Запуск, для которого ярлык попросил возврат через «Недавние» (см. resumeViaRecents) */
+    private long recentsFor;
+    private long recentsOpenedAt;
+    private long recentsTappedAt;
+    /** Что служба видела в «Недавних» — для «Последнего запуска», если карточку не нашла */
+    private final Set<String> recentsLabels = new LinkedHashSet<>();
+    private static final long RECENTS_FIND_MS = 1800;
+
+    /** Ярлык нажат, переводчик, вероятно, открыт в фоне — вернуться в него через «Недавние» */
+    void resumeViaRecents() {
+        recentsFor = Prefs.get(this).getLong(Prefs.ARMED_AT, 0);
+        schedule(0);
+    }
+
+    private void handleRecents(long now, long armedAt) {
+        if (recentsOpenedAt == 0) {
+            widenPackages();
+            if (!performGlobalAction(GLOBAL_ACTION_RECENTS)) {
+                resumeNote = "не удалось открыть «Недавние»";
+                resumeFallback();
+                return;
+            }
+            recentsOpenedAt = now;
+            step("«Недавние»");
+            schedule(250);
+            return;
+        }
+        AccessibilityNodeInfo card = findGeminiCard();
+        if (card != null && click(card)) {
+            recentsTappedAt = now;
+            step("карточка Gemini");
+            schedule(150);
+            return;
+        }
+        if (now - recentsOpenedAt > RECENTS_FIND_MS) {
+            List<String> shown = new ArrayList<>(recentsLabels);
+            resumeNote = "в «Недавних» не нашёл карточку Gemini за " + (now - recentsOpenedAt) / 100 / 10.0 + " с"
+                    + (shown.isEmpty() ? " (служба не видит, что там на экране)" : "; видно: " + String.join(" · ", shown.subList(0, Math.min(10, shown.size()))));
+            resumeFallback();
+            return;
+        }
+        schedule(150);
+    }
+
+    /** Карточка Gemini в «Недавних»: подпись содержит «gemini» (самая короткая — это обычно имя приложения) */
+    private AccessibilityNodeInfo findGeminiCard() {
+        AccessibilityNodeInfo best = null;
+        int bestLen = Integer.MAX_VALUE;
+        try {
+            for (AccessibilityWindowInfo w : getWindows()) {
+                AccessibilityNodeInfo r = w.getRoot();
+                if (r == null || r.getPackageName() == null) continue;
+                String pkg = r.getPackageName().toString();
+                if (pkg.equals(getPackageName()) || isGemini(pkg)) continue;
+                AccessibilityNodeInfo n = findLabel(r, 0, "gemini");
+                if (n != null) {
+                    int len = labelOf(n).length();
+                    if (len < bestLen) { best = n; bestLen = len; }
+                }
+            }
+        } catch (RuntimeException ignored) {}
+        return best;
+    }
+
+    private AccessibilityNodeInfo findLabel(AccessibilityNodeInfo n, int depth, String word) {
+        if (n == null || depth > MAX_DEPTH) return null;
+        String label = labelOf(n);
+        AccessibilityNodeInfo hit = null;
+        if (!label.isEmpty() && n.isVisibleToUser()) {
+            if (recentsLabels.size() < 40) recentsLabels.add(label.length() > 40 ? label.substring(0, 40) + "…" : label);
+            if (label.contains(word)) hit = n;
+        }
+        for (int i = 0; i < n.getChildCount(); i++) {
+            AccessibilityNodeInfo h = findLabel(n.getChild(i), depth + 1, word);
+            if (h != null && (hit == null || labelOf(h).length() < labelOf(hit).length())) hit = h;
+        }
+        return hit;
+    }
+
+    /** На время поиска в «Недавних» служба видит все приложения (обычно — только Gemini) */
+    private void widenPackages() {
+        try {
+            android.accessibilityservice.AccessibilityServiceInfo info = getServiceInfo();
+            if (info == null) return;
+            info.packageNames = null;
+            setServiceInfo(info);
+        } catch (RuntimeException ignored) {}
+    }
+
+    private void restorePackages() {
+        try {
+            android.accessibilityservice.AccessibilityServiceInfo info = getServiceInfo();
+            if (info == null || info.packageNames != null) return;
+            info.packageNames = Prefs.GEMINI_PACKAGES.clone();
+            setServiceInfo(info);
+        } catch (RuntimeException ignored) {}
     }
 
     /** Возврат не вышел — почему (покажем в «Последнем запуске» перед итогом обычного запуска) */
@@ -583,6 +693,7 @@ public class AutoClickService extends AccessibilityService {
 
     /** Переводчика в фоне не оказалось — открываем чат по ссылке, как при обычном запуске (с заставкой и нажатиями) */
     private void resumeFallback() {
+        restorePackages();
         Prefs.forgetTranslatorShown(this);
         String url = Prefs.url(this);
         Prefs.arm(this);

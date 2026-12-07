@@ -81,7 +81,14 @@ public class LaunchActivity extends Activity {
             Prefs.armResume(this);
             // Заставка сразу: если Gemini вместо переводчика покажет чат, его не будет видно
             AutoClickService svc = AutoClickService.instance;
-            if (svc != null) svc.showSplash();
+            if (svc != null) {
+                svc.showSplash();
+                // Служба откроет «Недавние» и нажмёт карточку Gemini — переводчик выйдет как был, без перезагрузки
+                svc.resumeViaRecents();
+                finish();
+                overridePendingTransition(0, 0);
+                return;
+            }
             try {
                 startActivity(resume);
                 finish();
