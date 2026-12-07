@@ -10,8 +10,8 @@ android {
         applicationId 'app.aitranslator.launcher'
         minSdk 26
         targetSdk 34
-        versionCode 25
-        versionName '1.24'
+        versionCode 26
+        versionName '1.25'
     }
 
     // Ключ подписи в репозитории не хранится. Сборка в GitHub берёт его из зашифрованных Secrets

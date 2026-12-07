@@ -326,7 +326,7 @@ public class AutoClickService extends AccessibilityService {
         // (по этой цифре видно, ускорилось ли открытие). При возврате время уже есть в тексте
         long armedAt = Prefs.get(this).getLong(Prefs.ARMED_AT, 0);
         if (!resumeNote.isEmpty() && !isResume()) {
-            result = "Возврат не вышел: " + resumeNote + ". Открыл переводчик заново: " + result;
+            result = "Возврат не вышел: " + resumeNote + ". Дальше как обычно: " + result;
         } else if (!isResume()) {
             String skip = Prefs.get(this).getString(Prefs.RESUME_SKIP, "");
             if (!skip.isEmpty()) result = "Возврат не пробовал: " + skip + ". " + result;
@@ -530,6 +530,17 @@ public class AutoClickService extends AccessibilityService {
                 Prefs.markTranslatorShown(this, roots.get(0).getPackageName());
                 finish("Вернулись в уже открытый переводчик — без перезагрузки за "
                         + (now - armedAt) / 100 / 10.0 + " с", 0);
+                return;
+            }
+            // Gemini вышел, но показал чат (или экран Canvas): ссылку заново не открываем — чат уже здесь,
+            // просто продолжаем как обычный запуск: заставка и нажатия «Открыть» / «Развернуть» прямо на этом экране
+            if (found.open != null || found.canvasScreen || found.expand != null) {
+                resumeNote = "Gemini вернулся за " + (resumeGeminiAt - armedAt) / 100 / 10.0 + " с, но показал "
+                        + (found.canvasScreen ? "экран Canvas с вкладками" : "чат") + ", а не переводчик";
+                Prefs.forgetTranslatorShown(this);
+                Prefs.continueAsLaunch(this);
+                showSplash();
+                schedule(0);
                 return;
             }
             // Окно Canvas во весь экран есть, а подписи переводчика ещё нет: служба только что включилась,

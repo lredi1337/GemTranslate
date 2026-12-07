@@ -91,7 +91,7 @@ final class Prefs {
 
     /**
      * Можно ли просто вернуть Gemini из фона: переводчик недавно был открыт во весь экран.
-     * Возвращает «интент значка» Gemini (как нажатие на его иконку) или null — тогда открываем ссылку заново
+     * Возвращает интент ссылки на чат (тот же, что при запуске) или null — тогда открываем ссылку обычным путём
      */
     static android.content.Intent resumeIntent(Context c) {
         SharedPreferences p = get(c);
@@ -99,18 +99,25 @@ final class Prefs {
         if (lastOk == 0) return skipResume(c, "переводчик ещё не открывали или прошлый возврат не вышел");
         long ago = System.currentTimeMillis() - lastOk;
         if (ago > RESUME_WINDOW_MS) return skipResume(c, "переводчик открывали " + ago / 3_600_000 + " ч назад");
-        // Возвращаем значком приложения Gemini. Его окна на многих телефонах принадлежат приложению Google
-        // (Gemini работает внутри него), но задача в «Недавних» — у Gemini, и его значок выводит её как есть.
-        // Без приложения Gemini возврата нет: значок Google открыл бы поиск, а не чат
+        // Возвращаем ТОЙ ЖЕ ссылкой, которой переводчик открывали: задача Gemini в «Недавних» запущена именно ею,
+        // и Android, видя тот же интент, просто выводит задачу на передний план, как есть.
+        // Значок Gemini так не умеет: его интент с задачей не совпадает, и Gemini открывал поверх новый экран чата
         String pkg = p.getString(LAST_PKG, "");
         boolean known = false;
         for (String g : GEMINI_PACKAGES) if (g.equals(pkg)) known = true;
         if (!known) return skipResume(c, "переводчик был открыт в «" + pkg + "», а не в Gemini");
-        android.content.Intent i = c.getPackageManager().getLaunchIntentForPackage(GEMINI_PACKAGES[0]);
-        if (i == null) return skipResume(c, "приложение Gemini не найдено — значок Google открыл бы поиск");
+        String url = url(c);
+        if (url.isEmpty()) return skipResume(c, "ссылка на чат не задана");
+        android.content.Intent i = LaunchActivity.chatIntent(c, url);
+        if (i == null) return skipResume(c, "ссылку не принимает ни Gemini, ни Google");
         p.edit().remove(RESUME_SKIP).apply();
-        // Те же флаги, что ставит рабочий стол: существующая задача просто выходит на передний план
-        return i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+        return i;
+    }
+
+    /** При возврате Gemini показал чат, а не переводчик: дальше — обычный запуск, но время считаем от нажатия на иконку */
+    static void continueAsLaunch(Context c) {
+        get(c).edit().putLong(ARMED_UNTIL, System.currentTimeMillis() + ARM_WINDOW_MS).putBoolean(RESUME, false)
+                .putString(LAST_RESULT, "Запущено, жду кнопки…").apply();
     }
 
     /** Почему ярлык не стал возвращаться в открытый переводчик — служба покажет это в «Последнем запуске» */
