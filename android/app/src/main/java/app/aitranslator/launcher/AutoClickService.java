@@ -276,6 +276,7 @@ public class AutoClickService extends AccessibilityService {
         handler.removeCallbacks(scan);
         scanPosted = false;
         Prefs.disarm(this, why);
+        resumeNote = "";
         session = 0;
         handler.removeCallbacks(splashFailsafe);
         removeCancelButton();
@@ -324,6 +325,10 @@ public class AutoClickService extends AccessibilityService {
         // Сколько занял весь запуск — от нажатия на иконку до того, как заставка начнёт исчезать
         // (по этой цифре видно, ускорилось ли открытие). При возврате время уже есть в тексте
         long armedAt = Prefs.get(this).getLong(Prefs.ARMED_AT, 0);
+        if (!resumeNote.isEmpty() && !isResume()) {
+            result = "Возврат не вышел: " + resumeNote + ". Открыл переводчик заново: " + result;
+        }
+        resumeNote = "";
         if (armedAt > 0 && !isResume()) {
             long total = System.currentTimeMillis() - armedAt + hideDelayMs;
             result = result + ". Весь запуск — " + total / 100 / 10.0 + " с";
@@ -522,13 +527,42 @@ public class AutoClickService extends AccessibilityService {
                         + (now - armedAt) / 100 / 10.0 + " с", 0);
                 return;
             }
-        }
-        boolean geminiButNoTranslator = !roots.isEmpty() && now - resumeGeminiAt > Prefs.RESUME_WAIT_MS;
-        if (geminiButNoTranslator || now - armedAt > Prefs.RESUME_WAIT_MS + 1500) {
+            // Окно Canvas во весь экран есть, а подписи переводчика ещё нет: служба только что включилась,
+            // и встроенный браузер Gemini строит дерево кнопок заново (или переводчик перезагружается) — ждём дольше,
+            // а не открываем ссылку заново: это перезагрузило бы чат и превратило возврат в долгий запуск
+            boolean bigWeb = bigWebView(roots);
+            long waited = now - resumeGeminiAt;
+            if (waited > (bigWeb ? RESUME_WEB_WAIT_MS : Prefs.RESUME_WAIT_MS)) {
+                List<String> shown = new ArrayList<>(seen);
+                resumeNote = "Gemini вернулся за " + (resumeGeminiAt - armedAt) / 100 / 10.0 + " с, но "
+                        + (bigWeb ? "окно Canvas не показало переводчик за " + waited / 100 / 10.0 + " с"
+                                  : (found.canvasScreen ? "открыт экран Canvas с вкладками, а не переводчик" : "переводчика на экране не было (видимо, Gemini открыл чат)"))
+                        + (shown.isEmpty() ? "" : "; видно: " + String.join(" · ", shown.subList(0, Math.min(6, shown.size()))));
+                resumeFallback();
+                return;
+            }
+        } else if (now - armedAt > Prefs.RESUME_WAIT_MS + 1500) {
+            resumeNote = "Gemini не вышел на экран за " + (now - armedAt) / 100 / 10.0 + " с (видимо, Android его выгрузил)";
             resumeFallback();
             return;
         }
         schedule(150);
+    }
+
+    /** Возврат не вышел — почему (покажем в «Последнем запуске» перед итогом обычного запуска) */
+    private String resumeNote = "";
+    /** Сколько ждать подпись переводчика при возврате, если окно Canvas во весь экран на месте */
+    private static final long RESUME_WEB_WAIT_MS = 5000;
+
+    /** На экране встроенный браузер почти во весь экран — похоже, это развёрнутый Canvas */
+    private boolean bigWebView(List<AccessibilityNodeInfo> roots) {
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        long screen = (long) dm.widthPixels * dm.heightPixels;
+        for (AccessibilityNodeInfo r : roots) {
+            Rect w = largestWebView(r, 0);
+            if (w != null && (long) w.width() * w.height() > screen * 0.6) return true;
+        }
+        return false;
     }
 
     /** Переводчика в фоне не оказалось — открываем чат по ссылке, как при обычном запуске (с заставкой и нажатиями) */
