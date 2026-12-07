@@ -561,6 +561,17 @@ public class AutoClickService extends AccessibilityService {
             // а не открываем ссылку заново: это перезагрузило бы чат и превратило возврат в долгий запуск
             boolean bigWeb = bigWebView(roots);
             long waited = now - resumeGeminiAt;
+            // Вернулись нажатием карточки в «Недавних» — Android вывел задачу как была, ничего не посылая Gemini.
+            // Переводчик при этом часто «невидим» для службы (встроенный браузер ещё не построил для неё дерево кнопок),
+            // а чат под ним виден. Если бы Gemini показал чат, была бы кнопка «Открыть» (ветка выше), — её нет,
+            // значит, чат закрыт переводчиком во весь экран: считаем, что вернулись, и снимаем заставку
+            if (recentsTappedAt > 0 && waited > RECENTS_TRUST_MS) {
+                Prefs.markTranslatorShown(this, roots.get(0).getPackageName());
+                restorePackages();
+                finish("Вернулись в уже открытый переводчик через «Недавние» — без перезагрузки за "
+                        + (now - armedAt) / 100 / 10.0 + " с", 0);
+                return;
+            }
             if (waited > (bigWeb ? RESUME_WEB_WAIT_MS : Prefs.RESUME_WAIT_MS)) {
                 // Gemini вышел сам (не через «Недавние»), а переводчика не видно — пробуем карточку в «Недавних»,
                 // прежде чем открывать ссылку заново
@@ -591,6 +602,8 @@ public class AutoClickService extends AccessibilityService {
     /** Что служба видела в «Недавних» — для «Последнего запуска», если карточку не нашла */
     private final Set<String> recentsLabels = new LinkedHashSet<>();
     private static final long RECENTS_FIND_MS = 1800;
+    /** Сколько после нажатия карточки ждать кнопку «Открыть» (признак чата), прежде чем считать, что переводчик на экране */
+    private static final long RECENTS_TRUST_MS = 1000;
 
     /** Ярлык нажат, переводчик, вероятно, открыт в фоне — вернуться в него через «Недавние» */
     void resumeViaRecents() {
