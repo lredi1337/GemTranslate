@@ -28,7 +28,8 @@ import java.util.Set;
  * нажимает её, затем «Развернуть». Видит только приложение Gemini (см. res/xml/auto_click.xml).
  */
 public class AutoClickService extends AccessibilityService {
-    private static final long MIN_GAP_AFTER_CLICK_MS = 700;
+    /** Пауза после нажатия, прежде чем искать следующую кнопку (было 0,7 с — «Развернуть» ждала лишнее) */
+    private static final long MIN_GAP_AFTER_CLICK_MS = 400;
     /** Если «Открыть» не видно столько времени, Canvas, вероятно, уже открыт — можно сразу «Развернуть» */
     private static final long EXPAND_WITHOUT_OPEN_AFTER_MS = 6000;
     private static final int MAX_DEPTH = 60;
@@ -66,9 +67,46 @@ public class AutoClickService extends AccessibilityService {
 
     /** Отметить шаг: «название 2,7» — секунды от нажатия на иконку */
     private void step(String what) {
-        if (steps.size() >= 24 || stepsArmedAt <= 0) return;
-        long ms = System.currentTimeMillis() - stepsArmedAt;
-        steps.add(what + " " + (ms / 100 / 10.0));
+        stepAt(what, System.currentTimeMillis());
+    }
+
+    /** Шаг с известным моментом (часы телефона) — встаёт в хронологию на своё место */
+    private void stepAt(String what, long at) {
+        if (steps.size() >= 26 || stepsArmedAt <= 0) return;
+        long ms = at - stepsArmedAt;
+        int i = stepTimes.size();
+        while (i > 0 && stepTimes.get(i - 1) > ms) i--;
+        stepTimes.add(i, ms);
+        steps.add(i, what + " " + (ms / 100 / 10.0));
+    }
+
+    private final List<Long> stepTimes = new ArrayList<>();
+    /** Моменты начала загрузки страницы переводчика, уже записанные в хронологию */
+    private final Set<Long> loadMarks = new LinkedHashSet<>();
+    private static final String LOAD_MARK = "gt-start ";
+
+    /**
+     * Переводчик пишет в скрытую подпись «gt-start <время>», когда Canvas начал загружать страницу.
+     * В хронологии видно, сколько ждали сам Gemini, а сколько — переводчик
+     */
+    private void noteLoadMarks(List<AccessibilityNodeInfo> roots) {
+        if (loadMarks.size() >= 3) return;
+        for (AccessibilityNodeInfo r : roots) findLoadMarks(r, 0);
+    }
+
+    private void findLoadMarks(AccessibilityNodeInfo n, int depth) {
+        if (n == null || depth > MAX_DEPTH) return;
+        String l = labelOf(n);
+        if (l.startsWith(LOAD_MARK)) {
+            try {
+                long at = Long.parseLong(l.substring(LOAD_MARK.length()).trim());
+                if (at > stepsArmedAt - 60_000 && loadMarks.add(at)) {
+                    stepAt(loadMarks.size() == 1 ? "страница начала грузиться" : "страница снова грузится", at);
+                }
+            } catch (NumberFormatException ignored) {}
+            return;
+        }
+        for (int i = 0; i < n.getChildCount(); i++) findLoadMarks(n.getChild(i), depth + 1);
     }
 
     private final Runnable scan = () -> {
@@ -365,6 +403,8 @@ public class AutoClickService extends AccessibilityService {
             lastClickAt = 0;
             seen.clear();
             steps.clear();
+            stepTimes.clear();
+            loadMarks.clear();
             stepsArmedAt = armedAt;
             warmWasVisible = false;
             dialogWasVisible = false;
@@ -572,6 +612,7 @@ public class AutoClickService extends AccessibilityService {
                 + (splashLiftedForAllow ? " (заставку пришлось убрать на время нажатия)" : "") : null;
         if (warm != null) Prefs.markTranslatorShown(this, roots.isEmpty() ? null : roots.get(0).getPackageName());
         boolean warmVisible = warm != null;
+        if (warmVisible && !warmWasVisible) noteLoadMarks(roots); // метка стоит раньше подписи полоски
         if (warmVisible != warmWasVisible) {
             // Пропал и появился снова — переводчик перезагрузился (Canvas так делает после выдачи доступа)
             step(warmVisible ? (stepsHas("переводчик пропал") ? "переводчик снова" : "переводчик загрузился") : "переводчик пропал");

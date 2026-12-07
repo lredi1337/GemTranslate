@@ -448,7 +448,7 @@ textarea:focus-visible,input:focus-visible{outline:none!important}
 // Номер сборки (время сборки в мс): вписывает tools/build-version.js (в GitHub — автоматически).
 // В Canvas страницу прячем, пока из хранилища Canvas не придёт ответ, есть ли установленное обновление,
 // чтобы не мелькнула старая версия (см. applyCloudUpdate). Ответа нет 3 с — показываем как есть
-var APP_BUILD = 1796627136966;
+var APP_BUILD = 1796627685889;
 try{if(!window.__gtInner&&typeof __firebase_config!=='undefined'&&__firebase_config){document.documentElement.style.visibility='hidden';window.__gtRevealTimer=setTimeout(function(){document.documentElement.style.visibility=''},3000)}}catch(e){}
 
 // Обновление открыто во вложенном окне (window.__gtInner): микрофон, камеру и распознавание речи берём у окна Canvas.
@@ -464,12 +464,119 @@ try{if(window.__gtInner&&parent!==window){var gtPn=parent.navigator;['mediaDevic
          чтобы Gemini один раз спросил доступ к микрофону и камере. Только запрос доступа — без записи.
          Прозрачная полоска 3 px у левого края: служба может коснуться её «пальцем»; у края экрана касания
          перехватывает жест «назад», так что случайно её не нажать -->
-    <!-- Подпись появляется, только когда переводчик готов принять касание (см. warmUpPermissions) —
+    <!-- Подпись появляется, только когда переводчик готов принять касание (см. скрипт сразу за кнопкой) —
          ярлык ищет кнопку по подписи и не касается её впустую, пока страница ещё запускается -->
     <!-- visibility:visible — полоска остаётся доступной ярлыку, пока страница спрятана в ожидании ответа хранилища
          (до 3 с при каждой загрузке, а Canvas загружает переводчик дважды: до и после «Разрешить») -->
     <button id="perm-warmup" type="button" tabindex="-1"
         style="position:fixed;left:0;top:30%;width:3px;height:40%;padding:0;margin:0;border:0;opacity:0;z-index:70;visibility:visible;background:transparent;overflow:hidden;color:transparent;font-size:1px"></button>
+    <script>
+    /*
+     * Ярлык-приложение просит доступ заранее: запрашиваем микрофон и камеру и сразу их отпускаем.
+     * Итог пишем в подпись скрытой кнопки — служба ярлыка читает её и знает, когда доступ действительно есть.
+     * Этот скрипт стоит сразу за кнопкой, до основного (~400 КБ): ярлык может коснуться полоски, пока основной
+     * скрипт ещё разбирается. Первая загрузка переводчика нужна только для окна «Разрешить» (после него Canvas
+     * всё равно перезагружает страницу), так что каждая сэкономленная здесь доля секунды — ускорение запуска
+     */
+    (function () {
+        var warm = document.getElementById('perm-warmup');
+        if (!warm) return;
+        var ui = ((navigator.languages && navigator.languages[0]) || navigator.language || 'en').split('-')[0].toLowerCase();
+        // Подпись — для ярлыка на русском телефоне; остальным она не нужна и не должна звучать в программах
+        // чтения экрана (ярлык и так найдёт полоску по месту)
+        var ru = ui === 'ru';
+        var MIC = { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+        var WARM_ASKED_KEY = 'yx_ai_translator_warm_asked';
+        var busy = false;
+        function setLabel(text) {
+            if (!ru) return;
+            if (document.querySelector('iframe[data-gt-build]')) return; // открыта новая сборка — подпись у её полоски
+            warm.setAttribute('aria-label', text);
+            warm.textContent = text;
+        }
+        /* Версию ярлыка Canvas узнаёт по высоте касания: 32 полосы, номер = versionCode % 31, средняя (16)
+         * пропущена — касание точно в середину значит «ярлык старый». Читает «Настройки → Обновления» (gt.apk.code) */
+        function noteApkTap(e) {
+            if (!e.isTrusted || !e.clientY) return;
+            var r = warm.getBoundingClientRect();
+            if (r.height < 40) return;
+            var band = Math.max(0, Math.min(31, Math.floor((e.clientY - r.top) / r.height * 32)));
+            try { localStorage.setItem('gt.apk.code', String(band)); } catch (_) {}
+        }
+        function gum(c) { return navigator.mediaDevices.getUserMedia(c); }
+        // Окно разрешения могло закрыться само — тогда запрос «висит»; не ждём вечно
+        function withTimeout(p) {
+            return Promise.race([p, new Promise(function (_, reject) { setTimeout(function () {
+                p.then(function (s) { s.getTracks().forEach(function (t) { t.stop(); }); }).catch(function () {});
+                var e = new Error('timeout'); e.name = 'PermissionTimeout'; reject(e);
+            }, 20000); })]);
+        }
+        function stop(s) { s.getTracks().forEach(function (t) { t.stop(); }); }
+        async function warmUp() {
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || busy) return;
+            busy = true;
+            window.__gtWarmTried = true; // основной скрипт: камеру с микрофоном одним окном уже просили
+            setLabel('Запрашиваю микрофон и камеру');
+            var result = 'Микрофон недоступен';
+            // После «Разрешить» Canvas перезагружает переводчик, и ярлык просит доступ ещё раз — для проверки.
+            // Окно Gemini уже выдало и микрофон, и камеру, поэтому проверяем только микрофон: включение камеры
+            // занимает около секунды. Узнаём такой повтор по отметке первого запроса (до перезагрузки) в хранилище
+            var firstAskAt = 0;
+            try { firstAskAt = Number(localStorage.getItem(WARM_ASKED_KEY)) || 0; localStorage.removeItem(WARM_ASKED_KEY); } catch (_) {}
+            if (firstAskAt && Date.now() - firstAskAt < 30000) {
+                try {
+                    stop(await withTimeout(gum({ audio: MIC })));
+                    setLabel('Микрофон и камера готовы');
+                    busy = false;
+                    return;
+                } catch (_) { /* не вышло — обычный полный запрос ниже */ }
+            }
+            // Отметка для перезагруженной страницы (если Canvas перезагрузит переводчик посреди запроса)
+            try { localStorage.setItem(WARM_ASKED_KEY, String(Date.now())); } catch (_) {}
+            try {
+                stop(await withTimeout(gum({ audio: MIC, video: { facingMode: { ideal: 'environment' } } })));
+                result = 'Микрофон и камера готовы';
+            } catch (err) {
+                var n = err && err.name;
+                if (n === 'NotAllowedError' || n === 'SecurityError') {
+                    result = 'Доступ к микрофону запрещён';
+                } else if (n !== 'PermissionTimeout') {
+                    // Камеры нет или она занята — главное микрофон
+                    try {
+                        stop(await withTimeout(gum({ audio: MIC })));
+                        result = 'Микрофон и камера готовы';
+                    } catch (e2) {
+                        var n2 = e2 && e2.name;
+                        if (n2 === 'NotAllowedError' || n2 === 'SecurityError') result = 'Доступ к микрофону запрещён';
+                    }
+                }
+            }
+            // Запрос закончился без перезагрузки — отметка больше не нужна
+            try { localStorage.removeItem(WARM_ASKED_KEY); } catch (_) {}
+            setLabel(result);
+            busy = false;
+        }
+        warm.addEventListener('click', noteApkTap);
+        warm.addEventListener('click', warmUp);
+        if (ru) {
+            setLabel('Подготовить микрофон и камеру'); // теперь касание сработает — показываем кнопку ярлыку
+            // Когда страница начала загружаться (часы телефона): ярлык пишет это в «Последний запуск» —
+            // видно, сколько времени уходит на сам Gemini, а сколько на переводчик
+            try {
+                var mark = document.createElement('span');
+                mark.id = 'gt-load-mark';
+                mark.setAttribute('role', 'img'); // у простого span подпись Android не видит
+                mark.setAttribute('aria-label', 'gt-start ' + Math.round(performance.timeOrigin || (Date.now() - performance.now())));
+                mark.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none;visibility:visible';
+                warm.after(mark);
+            } catch (_) {}
+        } else {
+            warm.textContent = '';
+            warm.removeAttribute('aria-label');
+            warm.setAttribute('aria-hidden', 'true');
+        }
+    })();
+    </script>
 
     <div id="toast" role="status" aria-live="polite" class="fixed top-20 left-1/2 -translate-x-1/2 z-[60] transform -translate-y-6 opacity-0 transition-all duration-200 pointer-events-none flex items-center gap-2 bg-[#2B2D31] border border-[#3A3D42] text-white px-3.5 py-2 rounded-full shadow-2xl text-xs font-medium whitespace-nowrap max-w-[92vw]">
         <span id="toast-icon" class="w-2 h-2 rounded-full bg-blue-400 inline-block shrink-0"></span>
@@ -1193,6 +1300,7 @@ try{if(window.__gtInner&&parent!==window){var gtPn=parent.navigator;['mediaDevic
                 outerWarm.removeAttribute('aria-label');
                 outerWarm.setAttribute('aria-hidden', 'true');
             }
+            document.getElementById('gt-load-mark')?.remove(); // время загрузки ярлыку сообщит новая сборка
             document.documentElement.style.visibility = 'hidden';
             document.documentElement.style.overflow = 'hidden';
             (document.body || document.documentElement).appendChild(f);
@@ -4025,7 +4133,7 @@ ${sourceRule}
          * Не вышло (камеру запретили, её нет или она занята) — просим только микрофон, как раньше
          */
         async function requestMicStream() {
-            if (!combinedPermissionTried) {
+            if (!combinedPermissionTried && !window.__gtWarmTried) {
                 combinedPermissionTried = true;
                 const [mic, cam] = await Promise.all([permissionState('microphone'), permissionState('camera')]);
                 // Микрофон уже разрешён — окна не будет, и камеру просить незачем; камера уже решена — тоже
@@ -4049,7 +4157,7 @@ ${sourceRule}
 
         /** Камера; в первый раз за сеанс — вместе с микрофоном одним окном (звук сразу выключаем) */
         async function requestCameraStream(video) {
-            if (!combinedPermissionTried) {
+            if (!combinedPermissionTried && !window.__gtWarmTried) {
                 combinedPermissionTried = true;
                 const [mic, cam] = await Promise.all([permissionState('microphone'), permissionState('camera')]);
                 if (cam !== 'granted' && mic !== 'granted' && mic !== 'denied') {
@@ -4065,85 +4173,7 @@ ${sourceRule}
             return navigator.mediaDevices.getUserMedia({ video, audio: false });
         }
 
-        /**
-         * Ярлык-приложение просит доступ заранее: запрашиваем микрофон и камеру и сразу их отпускаем.
-         * Итог пишем в подпись скрытой кнопки — служба ярлыка читает её и знает, когда доступ действительно есть
-         * (раньше она угадывала по тому, появилось ли окно, и иногда уходила раньше времени)
-         */
-        let warmUpBusy = false;
-        const WARM_ASKED_KEY = 'yx_ai_translator_warm_asked';
-        function setWarmUpLabel(text) {
-            const warm = document.getElementById('perm-warmup');
-            if (!warm || UI_BASE !== 'ru') return;
-            if (document.querySelector('iframe[data-gt-build]')) return; // открыта новая сборка — подпись у её полоски
-            warm.setAttribute('aria-label', text);
-            warm.textContent = text;
-        }
-        async function warmUpPermissions() {
-            if (!navigator.mediaDevices?.getUserMedia || warmUpBusy) return;
-            warmUpBusy = true;
-            combinedPermissionTried = true;
-            setWarmUpLabel('Запрашиваю микрофон и камеру');
-            // Окно разрешения могло закрыться само — тогда запрос «висит»; не ждём вечно
-            const withTimeout = (p) => Promise.race([p, new Promise((_, reject) => setTimeout(() => {
-                p.then(s => s.getTracks().forEach(t => t.stop())).catch(() => {});
-                reject(Object.assign(new Error('timeout'), { name: 'PermissionTimeout' }));
-            }, 20000))]);
-            let result = 'Микрофон недоступен';
-            // После «Разрешить» Canvas перезагружает переводчик, и ярлык просит доступ ещё раз — для проверки.
-            // Окно Gemini уже выдало и микрофон, и камеру, поэтому проверяем только микрофон: включение камеры
-            // занимает около секунды. Узнаём такой повтор по отметке первого запроса (до перезагрузки) в хранилище
-            let firstAskAt = 0;
-            try { firstAskAt = Number(localStorage.getItem(WARM_ASKED_KEY)) || 0; localStorage.removeItem(WARM_ASKED_KEY); } catch {}
-            if (firstAskAt && Date.now() - firstAskAt < 30000) {
-                try {
-                    const s = await withTimeout(navigator.mediaDevices.getUserMedia({ audio: MIC_CONSTRAINTS }));
-                    s.getTracks().forEach(t => t.stop());
-                    setWarmUpLabel('Микрофон и камера готовы');
-                    warmUpBusy = false;
-                    return;
-                } catch {
-                    // не вышло — обычный полный запрос ниже
-                }
-            }
-            // Отметка для перезагруженной страницы (если Canvas перезагрузит переводчик посреди запроса)
-            try { localStorage.setItem(WARM_ASKED_KEY, String(Date.now())); } catch {}
-            try {
-                const s = await withTimeout(navigator.mediaDevices.getUserMedia({ audio: MIC_CONSTRAINTS, video: { facingMode: { ideal: 'environment' } } }));
-                s.getTracks().forEach(t => t.stop());
-                result = 'Микрофон и камера готовы';
-            } catch (err) {
-                if (err?.name === 'NotAllowedError' || err?.name === 'SecurityError') {
-                    result = 'Доступ к микрофону запрещён';
-                } else if (err?.name !== 'PermissionTimeout') {
-                    // Камеры нет или она занята — главное микрофон
-                    try {
-                        const s = await withTimeout(navigator.mediaDevices.getUserMedia({ audio: MIC_CONSTRAINTS }));
-                        s.getTracks().forEach(t => t.stop());
-                        result = 'Микрофон и камера готовы';
-                    } catch (e2) {
-                        if (e2?.name === 'NotAllowedError' || e2?.name === 'SecurityError') result = 'Доступ к микрофону запрещён';
-                    }
-                }
-            }
-            // Запрос закончился без перезагрузки — отметка больше не нужна
-            try { localStorage.removeItem(WARM_ASKED_KEY); } catch {}
-            setWarmUpLabel(result);
-            warmUpBusy = false;
-        }
-        document.getElementById('perm-warmup')?.addEventListener('click', noteApkTap);
-        document.getElementById('perm-warmup')?.addEventListener('click', warmUpPermissions);
-        setWarmUpLabel('Подготовить микрофон и камеру'); // теперь касание сработает — показываем кнопку ярлыку
-        // Подпись кнопки — для ярлыка-приложения на русском телефоне; остальным она не нужна и не должна звучать
-        // в программах чтения экрана (ярлык и так найдёт полоску по месту)
-        if (UI_BASE !== 'ru') {
-            const warm = document.getElementById('perm-warmup');
-            if (warm) {
-                warm.textContent = '';
-                warm.removeAttribute('aria-label');
-                warm.setAttribute('aria-hidden', 'true');
-            }
-        }
+        // Подготовка микрофона для ярлыка — в маленьком скрипте сразу после #perm-warmup (в начале страницы)
 
         /*
          * Сжатая запись: рядом с «сырым» звуком (он нужен для проверки тишины и как запасной WAV) пишем Opus
@@ -5473,13 +5503,6 @@ ${langHint}
         const APK_KEY = 'gt.apk.code';
         const APK_BANDS = 32, APK_MID = 16;
         function apkSlot(code) { const k = code % (APK_BANDS - 1); return k < APK_MID ? k : k + 1; }
-        function noteApkTap(e) {
-            if (!e.isTrusted || !e.clientY) return;
-            const r = e.currentTarget.getBoundingClientRect();
-            if (r.height < 40) return;
-            const band = Math.max(0, Math.min(APK_BANDS - 1, Math.floor((e.clientY - r.top) / r.height * APK_BANDS)));
-            try { localStorage.setItem(APK_KEY, String(band)); } catch {}
-        }
         function renderUpdateRow() {
             const row = document.getElementById('st-update-row');
             if (!row) return;
