@@ -95,14 +95,26 @@ final class Prefs {
      */
     static android.content.Intent resumeIntent(Context c) {
         SharedPreferences p = get(c);
-        if (System.currentTimeMillis() - p.getLong(LAST_OK_AT, 0) > RESUME_WINDOW_MS) return null;
+        long lastOk = p.getLong(LAST_OK_AT, 0);
+        if (lastOk == 0) return skipResume(c, "переводчик ещё не открывали или прошлый возврат не вышел");
+        long ago = System.currentTimeMillis() - lastOk;
+        if (ago > RESUME_WINDOW_MS) return skipResume(c, "переводчик открывали " + ago / 3_600_000 + " ч назад");
         // Только отдельное приложение Gemini: значок Google открыл бы поиск, а не чат
         String pkg = p.getString(LAST_PKG, "");
-        if (!GEMINI_PACKAGES[0].equals(pkg)) return null;
+        if (!GEMINI_PACKAGES[0].equals(pkg)) return skipResume(c, "переводчик был открыт в «" + pkg + "», а не в приложении Gemini");
         android.content.Intent i = c.getPackageManager().getLaunchIntentForPackage(pkg);
-        if (i == null) return null;
+        if (i == null) return skipResume(c, "Android не дал значок приложения Gemini");
+        p.edit().remove(RESUME_SKIP).apply();
         // Те же флаги, что ставит рабочий стол: существующая задача просто выходит на передний план
         return i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+    }
+
+    /** Почему ярлык не стал возвращаться в открытый переводчик — служба покажет это в «Последнем запуске» */
+    static final String RESUME_SKIP = "resume_skip";
+
+    static android.content.Intent skipResume(Context c, String why) {
+        get(c).edit().putString(RESUME_SKIP, why).apply();
+        return null;
     }
 
     /** Переводчик на экране во весь экран — запомнить для следующего возврата */

@@ -327,8 +327,13 @@ public class AutoClickService extends AccessibilityService {
         long armedAt = Prefs.get(this).getLong(Prefs.ARMED_AT, 0);
         if (!resumeNote.isEmpty() && !isResume()) {
             result = "Возврат не вышел: " + resumeNote + ". Открыл переводчик заново: " + result;
+        } else if (!isResume()) {
+            String skip = Prefs.get(this).getString(Prefs.RESUME_SKIP, "");
+            if (!skip.isEmpty()) result = "Возврат не пробовал: " + skip + ". " + result;
         }
         resumeNote = "";
+        Prefs.get(this).edit().remove(Prefs.RESUME_SKIP).apply();
+        result = "Ярлык " + apkVersionName() + ". " + result;
         if (armedAt > 0 && !isResume()) {
             long total = System.currentTimeMillis() - armedAt + hideDelayMs;
             result = result + ". Весь запуск — " + total / 100 / 10.0 + " с";
@@ -795,6 +800,14 @@ public class AutoClickService extends AccessibilityService {
             y = web.exactCenterY();
         }
         return tapAt(x, y);
+    }
+
+    private String apkVersionName() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "?";
+        }
     }
 
     @SuppressWarnings("deprecation")
