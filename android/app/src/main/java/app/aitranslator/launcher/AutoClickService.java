@@ -423,6 +423,7 @@ public class AutoClickService extends AccessibilityService {
             recentsOpenedAt = 0;
             recentsTappedAt = 0;
             permsNotBefore = 0;
+            askedSinceTap = false;
             recentsLabels.clear();
         }
         // Пользователь ушёл из Gemini (домой, в другое приложение, «назад» до выхода) — запуск прерываем,
@@ -630,6 +631,8 @@ public class AutoClickService extends AccessibilityService {
     private static final long RESUME_NO_STRIP_MS = 10_000;
     /** До этого момента доступ не проверяем (возврат: ждём, не начнётся ли перезагрузка переводчика) */
     private long permsNotBefore;
+    /** После касания полоски переводчик уже сообщил «Запрашиваю…» — значит, «готовы» дальше свежее */
+    private boolean askedSinceTap;
 
     private long recentsOpenedAt;
     private long recentsTappedAt;
@@ -863,6 +866,23 @@ public class AutoClickService extends AccessibilityService {
             else if (WARM_READY.equals(state)) step("доступ есть");
             else if (WARM_DENIED.equals(state) || WARM_FAILED.equals(state)) step("отказ");
             lastWarmState = state;
+        }
+        // Возврат: «готовы» на полоске могло остаться от прошлого запуска, а Gemini за это время забыл разрешение —
+        // тогда на первом же нажатии микрофона он снова спросит доступ и перезагрузит переводчик. Поэтому не верим
+        // старой подписи, а проверяем заново: касаемся полоски — переводчик снова запрашивает микрофон.
+        // Разрешение живо — сразу снова «готовы»; нет — Gemini покажет окно, служба нажмёт «Разрешить» под заставкой
+        if (WARM_ASKING.equals(state) && warmupAt > 0) askedSinceTap = true;
+        if (permsNotBefore > 0 && allowTaps == 0 && WARM_READY.equals(state)
+                && (warmupAt == 0 || (!askedSinceTap && now - warmupAt < 1500))) {
+            if (warmupAt == 0 && tapWarmupStrip(warm, roots)) {
+                step("проверка доступа");
+                warmupAt = now;
+                warmTaps++;
+                warmTapsSinceAllow++;
+                askedSinceTap = false;
+            }
+            schedule(POLL_MS);
+            return;
         }
         switch (state) {
             case WARM_READY:
