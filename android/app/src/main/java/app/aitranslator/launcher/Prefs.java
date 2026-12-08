@@ -84,11 +84,36 @@ final class Prefs {
 
     /** Возврат идёт через «Недавние»: служба сама откроет их и нажмёт карточку Gemini (ярлык ничего Gemini не посылает) */
     static final String RESUME_RECENTS = "resume_recents";
+    /** Сколько переводчик пролежал без дела (мс): от последнего раза, когда служба его видела, до нажатия на иконку */
+    static final String RESUME_IDLE = "resume_idle";
+    /**
+     * Чему научились: самый короткий простой, после которого Gemini перезагрузил переводчик,
+     * и самый долгий, после которого не перезагрузил (мс; -1 — ещё не знаем)
+     */
+    static final String RELOAD_IDLE_MIN = "reload_idle_min";
+    static final String NO_RELOAD_IDLE_MAX = "no_reload_idle_max";
+
+    /** Запомнить, перезагрузил ли Gemini переводчик после простоя idle */
+    static void noteResumeReload(Context c, long idle, boolean reloaded) {
+        if (idle < 0) return;
+        SharedPreferences p = get(c);
+        long min = p.getLong(RELOAD_IDLE_MIN, -1), max = p.getLong(NO_RELOAD_IDLE_MAX, -1);
+        if (reloaded) {
+            if (min < 0 || idle < min) min = idle;
+            if (max >= idle) max = idle - 1; // противоречие — верим перезагрузке
+        } else {
+            if (max < idle) max = idle;
+            if (min >= 0 && min <= idle) min = idle + 1;
+        }
+        p.edit().putLong(RELOAD_IDLE_MIN, min).putLong(NO_RELOAD_IDLE_MAX, max).apply();
+    }
 
     /** Ярлык нажат, а переводчик, вероятно, ещё открыт в фоне: служба проверит это за пару секунд */
     static void armResume(Context c) {
         long now = System.currentTimeMillis();
+        long lastOk = get(c).getLong(LAST_OK_AT, 0);
         get(c).edit().putLong(ARMED_AT, now).putLong(ARMED_UNTIL, now + ARM_WINDOW_MS).putBoolean(RESUME, true).putBoolean(RESUME_RECENTS, true)
+                .putLong(RESUME_IDLE, lastOk > 0 ? now - lastOk : -1)
                 .putString(LAST_RESULT, "Возвращаюсь в открытый переводчик…").putString(SEEN, "").apply();
     }
 

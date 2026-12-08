@@ -423,7 +423,10 @@ public class AutoClickService extends AccessibilityService {
             recentsOpenedAt = 0;
             recentsTappedAt = 0;
             permsNotBefore = 0;
-            askedSinceTap = false;
+            resumeWatchUntil = 0;
+            resumeWatchMs = 0;
+            reloadNoted = false;
+            resumeIdleMs = p.getLong(Prefs.RESUME_IDLE, -1);
             recentsLabels.clear();
         }
         // Пользователь ушёл из Gemini (домой, в другое приложение, «назад» до выхода) — запуск прерываем,
@@ -620,6 +623,21 @@ public class AutoClickService extends AccessibilityService {
         expandedAt = now + delay;
         permsNotBefore = now + delay;
         warmupAt = 0;
+        // Будет ли перезагрузка — по тому, чему научились на прошлых возвратах (простой переводчика без дела)
+        SharedPreferences sp = Prefs.get(this);
+        long min = sp.getLong(Prefs.RELOAD_IDLE_MIN, -1), max = sp.getLong(Prefs.NO_RELOAD_IDLE_MAX, -1);
+        String idle = resumeIdleMs < 0 ? "?" : (resumeIdleMs / 60_000 > 0 ? resumeIdleMs / 60_000 + " мин" : resumeIdleMs / 1000 + " с");
+        if (resumeIdleMs >= 0 && max >= 0 && resumeIdleMs <= max) {
+            resumeWatchMs = 0; // после такого простоя перезагрузки не было — не ждём
+            step("простой " + idle + " — перезагрузки не жду");
+        } else if (resumeIdleMs >= 0 && min >= 0 && resumeIdleMs >= min) {
+            resumeWatchMs = RESUME_EXPECT_RELOAD_MS;
+            step("простой " + idle + " — жду перезагрузку");
+        } else {
+            resumeWatchMs = RESUME_WATCH_MS;
+            step("простой " + idle + " — смотрю, будет ли перезагрузка");
+        }
+        resumeWatchUntil = resumeWatchMs > 0 ? now + delay + resumeWatchMs : 0;
         step(stripVisible ? "переводчик на экране" : "переводчика не видно — жду, пока загрузится");
         Prefs.extend(this, PERMS_WINDOW_MS, result + "; проверяю доступ к микрофону и камере…");
         schedule(delay);
@@ -631,8 +649,21 @@ public class AutoClickService extends AccessibilityService {
     private static final long RESUME_NO_STRIP_MS = 10_000;
     /** До этого момента доступ не проверяем (возврат: ждём, не начнётся ли перезагрузка переводчика) */
     private long permsNotBefore;
-    /** После касания полоски переводчик уже сообщил «Запрашиваю…» — значит, «готовы» дальше свежее */
-    private boolean askedSinceTap;
+    /** Возврат: до этого времени ждём, не перезагрузит ли Gemini переводчик (0 — не ждём) */
+    private long resumeWatchUntil;
+    private long resumeWatchMs;
+    private boolean reloadNoted;
+    private long resumeIdleMs = -1;
+    /** Простой неизвестной длины: столько ждём перезагрузку, чтобы узнать, бывает ли она после такого простоя */
+    private static final long RESUME_WATCH_MS = 8000;
+    /** Простой, после которого перезагрузка уже бывала: ждём её дольше */
+    private static final long RESUME_EXPECT_RELOAD_MS = 15_000;
+
+    /** Страница переводчика начала грузиться уже после нажатия на иконку — Gemini её перезагрузил */
+    private boolean newLoadMark() {
+        for (long at : loadMarks) if (at >= stepsArmedAt) return true;
+        return false;
+    }
 
     private long recentsOpenedAt;
     private long recentsTappedAt;
@@ -867,22 +898,25 @@ public class AutoClickService extends AccessibilityService {
             else if (WARM_DENIED.equals(state) || WARM_FAILED.equals(state)) step("отказ");
             lastWarmState = state;
         }
-        // Возврат: «готовы» на полоске могло остаться от прошлого запуска, а Gemini за это время забыл разрешение —
-        // тогда на первом же нажатии микрофона он снова спросит доступ и перезагрузит переводчик. Поэтому не верим
-        // старой подписи, а проверяем заново: касаемся полоски — переводчик снова запрашивает микрофон.
-        // Разрешение живо — сразу снова «готовы»; нет — Gemini покажет окно, служба нажмёт «Разрешить» под заставкой
-        if (WARM_ASKING.equals(state) && warmupAt > 0) askedSinceTap = true;
-        if (permsNotBefore > 0 && allowTaps == 0 && WARM_READY.equals(state)
-                && (warmupAt == 0 || (!askedSinceTap && now - warmupAt < 1500))) {
-            if (warmupAt == 0 && tapWarmupStrip(warm, roots)) {
-                step("проверка доступа");
-                warmupAt = now;
-                warmTaps++;
-                warmTapsSinceAllow++;
-                askedSinceTap = false;
+        // Возврат: живая страница пишет «готовы» ещё с прошлого раза, но после долгого простоя Gemini через пару секунд
+        // перезагружает переводчик (а затем, на запросе микрофона, — ещё раз, после «Разрешить»). Ждём под заставкой:
+        // перезагрузка началась — проходим доступ, как при обычном запуске; не началась за отведённое время — готово
+        if (resumeWatchUntil > 0 && allowTaps == 0 && !reloadNoted) {
+            boolean reloaded = stepsHas("переводчик пропал") || newLoadMark();
+            if (reloaded) {
+                reloadNoted = true;
+                Prefs.noteResumeReload(this, resumeIdleMs, true);
+                step("Gemini перезагрузил переводчик");
+                expandedAt = now; // дальше — как после «Развернуть»: ждём новую страницу и просим доступ
+                Prefs.extendAtLeast(this, PERMS_WINDOW_MS);
+            } else if (now < resumeWatchUntil) {
+                schedule(POLL_MS);
+                return;
+            } else {
+                reloadNoted = true;
+                if (resumeWatchMs >= RESUME_WATCH_MS) Prefs.noteResumeReload(this, resumeIdleMs, false);
+                if (warm == null) expandedAt = now;
             }
-            schedule(POLL_MS);
-            return;
         }
         switch (state) {
             case WARM_READY:
