@@ -426,6 +426,7 @@ public class AutoClickService extends AccessibilityService {
             resumeWatchUntil = 0;
             resumeWatchMs = 0;
             reloadNoted = false;
+            infoLogged = false;
             resumeIdleMs = p.getLong(Prefs.RESUME_IDLE, -1);
             recentsLabels.clear();
         }
@@ -660,6 +661,20 @@ public class AutoClickService extends AccessibilityService {
     private static final long RESUME_EXPECT_RELOAD_MS = 15_000;
 
     /** Страница переводчика начала грузиться уже после нажатия на иконку — Gemini её перезагрузил */
+    private boolean infoLogged;
+    private static final String PAGE_INFO = "gt-info";
+
+    private String findPrefixed(AccessibilityNodeInfo n, int depth, String prefix) {
+        if (n == null || depth > MAX_DEPTH) return null;
+        String l = labelOf(n);
+        if (l.startsWith(prefix)) return l;
+        for (int i = 0; i < n.getChildCount(); i++) {
+            String h = findPrefixed(n.getChild(i), depth + 1, prefix);
+            if (h != null) return h;
+        }
+        return null;
+    }
+
     private boolean newLoadMark() {
         for (long at : loadMarks) if (at >= stepsArmedAt) return true;
         return false;
@@ -835,6 +850,15 @@ public class AutoClickService extends AccessibilityService {
      * (новая версия Canvas), а со старой — когда окно закрылось и повторное касание его больше не вызывает
      */
     private void handlePermissions(long now, List<AccessibilityNodeInfo> roots) {
+        // Возврат: что страница сообщает о своём простое (до возможной перезагрузки) — в «Последний запуск»
+        if (permsNotBefore > 0 && !infoLogged) {
+            String info = null;
+            for (AccessibilityNodeInfo r : roots) if ((info = findPrefixed(r, 0, PAGE_INFO)) != null) break;
+            if (info != null) {
+                infoLogged = true;
+                step("страница: " + info.substring(PAGE_INFO.length()).trim());
+            }
+        }
         if (now < permsNotBefore) {
             schedule(permsNotBefore - now);
             return;

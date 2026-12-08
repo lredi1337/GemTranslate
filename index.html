@@ -570,6 +570,43 @@ try{if(window.__gtInner&&parent!==window){var gtPn=parent.navigator;['mediaDevic
                 mark.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none;visibility:visible';
                 warm.after(mark);
             } catch (_) {}
+            // Что страница знает о своём простое — для ярлыка: по этому он учится заранее понимать,
+            // перезагрузит ли Gemini переводчик после возврата из «Недавних». Подпись: «gt-info возраст=… скрыта=… пауза=… токен=…» (секунды)
+            try {
+                var info = document.createElement('span');
+                info.id = 'gt-info';
+                info.setAttribute('role', 'img');
+                info.style.cssText = 'position:fixed;left:0;top:1px;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none;visibility:visible';
+                var t0 = performance.timeOrigin || (Date.now() - performance.now());
+                var hiddenAt = 0, hiddenFor = 0, lastTick = Date.now(), gap = 0;
+                var tokExp = 0;
+                try {
+                    var tok = typeof __initial_auth_token !== 'undefined' ? String(__initial_auth_token) : '';
+                    var part = tok.split('.')[1] || '';
+                    part = part.replace(/-/g, '+').replace(/_/g, '/');
+                    while (part.length % 4) part += '=';
+                    if (part) tokExp = (JSON.parse(atob(part)).exp || 0) * 1000;
+                } catch (_) {}
+                var sec = function (ms) { return Math.round(ms / 1000); };
+                var paint = function () {
+                    var now = Date.now();
+                    info.setAttribute('aria-label', 'gt-info возраст=' + sec(now - t0) + ' скрыта=' + sec(hiddenFor)
+                        + ' пауза=' + sec(gap) + ' токен=' + (tokExp ? sec(tokExp - now) : 'нет'));
+                };
+                document.addEventListener('visibilitychange', function () {
+                    if (document.hidden) { hiddenAt = Date.now(); return; }
+                    if (hiddenAt) { hiddenFor = Date.now() - hiddenAt; hiddenAt = 0; }
+                    paint();
+                });
+                // В фоне таймеры страницы стоят — большая пауза между тиками значит, что страница спала
+                setInterval(function () {
+                    var now = Date.now();
+                    if (now - lastTick > 5000) { gap = now - lastTick; paint(); }
+                    lastTick = now;
+                }, 1000);
+                paint();
+                mark.after(info);
+            } catch (_) {}
         } else {
             warm.textContent = '';
             warm.removeAttribute('aria-label');
@@ -1301,6 +1338,7 @@ try{if(window.__gtInner&&parent!==window){var gtPn=parent.navigator;['mediaDevic
                 outerWarm.setAttribute('aria-hidden', 'true');
             }
             document.getElementById('gt-load-mark')?.remove(); // время загрузки ярлыку сообщит новая сборка
+            document.getElementById('gt-info')?.remove();
             document.documentElement.style.visibility = 'hidden';
             document.documentElement.style.overflow = 'hidden';
             (document.body || document.documentElement).appendChild(f);
