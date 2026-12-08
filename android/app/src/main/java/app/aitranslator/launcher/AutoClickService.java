@@ -565,7 +565,9 @@ public class AutoClickService extends AccessibilityService {
             // Переводчик при этом часто «невидим» для службы (встроенный браузер ещё не построил для неё дерево кнопок),
             // а чат под ним виден. Если бы Gemini показал чат, была бы кнопка «Открыть» (ветка выше), — её нет,
             // значит, чат закрыт переводчиком во весь экран: считаем, что вернулись, и снимаем заставку
-            if (recentsTappedAt > 0 && waited > RECENTS_TRUST_MS) {
+            // Но только если под ним чат с ответами (кнопки «Хороший ответ» и т. п.): пустой новый чат значит,
+            // что Gemini был закрыт и нажатие запустило его заново — тогда открываем ссылку, как обычно
+            if (recentsTappedAt > 0 && waited > RECENTS_TRUST_MS && chatHasAnswers()) {
                 Prefs.markTranslatorShown(this, roots.get(0).getPackageName());
                 restorePackages();
                 finish("Вернулись в уже открытый переводчик через «Недавние» — без перезагрузки за "
@@ -641,6 +643,15 @@ public class AutoClickService extends AccessibilityService {
         schedule(150);
     }
 
+    /** В чате Gemini есть ответы — значит, это чат с переводчиком, а не пустой новый чат после перезапуска Gemini */
+    private boolean chatHasAnswers() {
+        for (String l : seen) {
+            if (l.contains("хороший ответ") || l.contains("плохой ответ") || l.contains("good response") || l.contains("bad response")
+                    || l.equals("поделиться") || l.equals("share") || l.equals("другие варианты")) return true;
+        }
+        return false;
+    }
+
     /** Карточка Gemini в «Недавних»: подпись содержит «gemini» (самая короткая — это обычно имя приложения) */
     private AccessibilityNodeInfo findGeminiCard() {
         AccessibilityNodeInfo best = null;
@@ -652,6 +663,7 @@ public class AutoClickService extends AccessibilityService {
                 String pkg = r.getPackageName().toString();
                 if (pkg.equals(getPackageName()) || isGemini(pkg)) continue;
                 AccessibilityNodeInfo n = findLabel(r, 0, "gemini");
+                if (n != null && inDockArea(n)) n = null;
                 if (n != null) {
                     int len = labelOf(n).length();
                     if (len < bestLen) { best = n; bestLen = len; }
@@ -661,13 +673,24 @@ public class AutoClickService extends AccessibilityService {
         return best;
     }
 
+    /**
+     * Значок в нижней четверти экрана — это ряд приложений под карточками (на части телефонов он есть в «Недавних»),
+     * а не карточка открытого Gemini: его нажатие запустило бы Gemini заново, с пустым чатом
+     */
+    private boolean inDockArea(AccessibilityNodeInfo n) {
+        Rect b = new Rect();
+        n.getBoundsInScreen(b);
+        int h = getResources().getDisplayMetrics().heightPixels;
+        return h > 0 && b.centerY() > h * 3 / 4;
+    }
+
     private AccessibilityNodeInfo findLabel(AccessibilityNodeInfo n, int depth, String word) {
         if (n == null || depth > MAX_DEPTH) return null;
         String label = labelOf(n);
         AccessibilityNodeInfo hit = null;
         if (!label.isEmpty() && n.isVisibleToUser()) {
             if (recentsLabels.size() < 40) recentsLabels.add(label.length() > 40 ? label.substring(0, 40) + "…" : label);
-            if (label.contains(word)) hit = n;
+            if (label.contains(word) && !inDockArea(n)) hit = n;
         }
         for (int i = 0; i < n.getChildCount(); i++) {
             AccessibilityNodeInfo h = findLabel(n.getChild(i), depth + 1, word);
