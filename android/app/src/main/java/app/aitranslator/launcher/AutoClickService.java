@@ -422,6 +422,7 @@ public class AutoClickService extends AccessibilityService {
             lastWarmState = "";
             recentsOpenedAt = 0;
             recentsTappedAt = 0;
+            permsNotBefore = 0;
             recentsLabels.clear();
         }
         // Пользователь ушёл из Gemini (домой, в другое приложение, «назад» до выхода) — запуск прерываем,
@@ -539,9 +540,7 @@ public class AutoClickService extends AccessibilityService {
             for (AccessibilityNodeInfo root : roots) walk(root, 0, openLabels, expandLabels, found);
             if (found.translatorVisible && !found.canvasScreen) {
                 Prefs.markTranslatorShown(this, roots.get(0).getPackageName());
-                restorePackages();
-                finish("Вернулись в уже открытый переводчик" + (recentsTappedAt > 0 ? " через «Недавние»" : "") + " — без перезагрузки за "
-                        + (now - armedAt) / 100 / 10.0 + " с", 0);
+                resumedCheckMic(now, armedAt, "Вернулись в уже открытый переводчик" + (recentsTappedAt > 0 ? " через «Недавние»" : ""));
                 return;
             }
             // Gemini вышел, но показал чат (или экран Canvas): ссылку заново не открываем — чат уже здесь,
@@ -569,9 +568,7 @@ public class AutoClickService extends AccessibilityService {
             // что Gemini был закрыт и нажатие запустило его заново — тогда открываем ссылку, как обычно
             if (recentsTappedAt > 0 && waited > RECENTS_TRUST_MS && chatHasAnswers()) {
                 Prefs.markTranslatorShown(this, roots.get(0).getPackageName());
-                restorePackages();
-                finish("Вернулись в уже открытый переводчик через «Недавние» — без перезагрузки за "
-                        + (now - armedAt) / 100 / 10.0 + " с", 0);
+                resumedCheckMic(now, armedAt, "Вернулись в уже открытый переводчик через «Недавние»");
                 return;
             }
             if (waited > (bigWeb ? RESUME_WEB_WAIT_MS : Prefs.RESUME_WAIT_MS)) {
@@ -598,6 +595,36 @@ public class AutoClickService extends AccessibilityService {
         }
         schedule(150);
     }
+
+    /**
+     * Переводчик снова на экране. Но если он пролежал в «Недавних» долго, Canvas перезагружает страницу,
+     * и доступ к микрофону и камере надо просить заново. Поэтому не заканчиваем, а через секунду
+     * (пока интерфейс перестраивается) проверяем доступ так же, как после «Развернуть». Заставку убираем сразу —
+     * переводчик виден, а окно «Разрешить», если появится, служба нажмёт сама
+     */
+    private void resumedCheckMic(long now, long armedAt, String what) {
+        restorePackages();
+        String result = what + " за " + (now - armedAt) / 100 / 10.0 + " с";
+        if (!Prefs.get(this).getBoolean(Prefs.AUTO_PERMS, true)) {
+            finish(result + " — без перезагрузки", 0);
+            return;
+        }
+        Prefs.continueAsLaunch(this);
+        hideSplash(0);
+        expandResult = result;
+        expanded = true;
+        expandedAt = now + RESUME_MIC_DELAY_MS;
+        permsNotBefore = now + RESUME_MIC_DELAY_MS;
+        warmupAt = 0;
+        step("переводчик на экране");
+        Prefs.extend(this, PERMS_WINDOW_MS, result + "; проверяю доступ к микрофону и камере…");
+        schedule(RESUME_MIC_DELAY_MS);
+    }
+
+    /** Через сколько после возврата проверять доступ к микрофону: интерфейс переводчика может перестраиваться */
+    private static final long RESUME_MIC_DELAY_MS = 1000;
+    /** До этого момента доступ не проверяем (возврат из «Недавних»: ждём, пока переводчик перестроится) */
+    private long permsNotBefore;
 
     private long recentsOpenedAt;
     private long recentsTappedAt;
@@ -769,6 +796,10 @@ public class AutoClickService extends AccessibilityService {
      * (новая версия Canvas), а со старой — когда окно закрылось и повторное касание его больше не вызывает
      */
     private void handlePermissions(long now, List<AccessibilityNodeInfo> roots) {
+        if (now < permsNotBefore) {
+            schedule(permsNotBefore - now);
+            return;
+        }
         List<String> allow = Prefs.labels(this, Prefs.ALLOW_LABELS, Prefs.DEFAULT_ALLOW);
         Found f = new Found();
         for (AccessibilityNodeInfo r : roots) collectDialog(r, 0, allow, f);
@@ -895,6 +926,11 @@ public class AutoClickService extends AccessibilityService {
                 warmTapsSinceAllow++;
                 warmupMethod = "касание по кнопке";
             }
+        } else if (permsNotBefore > 0 && allowTaps == 0 && now - expandedAt > EDGE_TAP_AFTER_MS) {
+            // Возврат из «Недавних»: переводчик на экране, но служба его кнопку не видит, и окна разрешений нет —
+            // наугад у края не касаемся (человек уже пользуется переводчиком), просто заканчиваем
+            finish(expandResult + "; окна разрешений нет — похоже, доступ к микрофону сохранился", 0);
+            return;
         } else if (now - expandedAt > EDGE_TAP_AFTER_MS) {
             // Кнопки с подписью нет: переводчик ещё грузится или он не на русском — касаемся у левого края
             if (warmTapsSinceAllow >= 3 && now - warmupAt > 2500) {
