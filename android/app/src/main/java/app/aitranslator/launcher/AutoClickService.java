@@ -540,7 +540,7 @@ public class AutoClickService extends AccessibilityService {
             for (AccessibilityNodeInfo root : roots) walk(root, 0, openLabels, expandLabels, found);
             if (found.translatorVisible && !found.canvasScreen) {
                 Prefs.markTranslatorShown(this, roots.get(0).getPackageName());
-                resumedCheckMic(now, armedAt, "Вернулись в уже открытый переводчик" + (recentsTappedAt > 0 ? " через «Недавние»" : ""));
+                resumedCheckMic(now, armedAt, "Вернулись в уже открытый переводчик" + (recentsTappedAt > 0 ? " через «Недавние»" : ""), true);
                 return;
             }
             // Gemini вышел, но показал чат (или экран Canvas): ссылку заново не открываем — чат уже здесь,
@@ -568,7 +568,7 @@ public class AutoClickService extends AccessibilityService {
             // что Gemini был закрыт и нажатие запустило его заново — тогда открываем ссылку, как обычно
             if (recentsTappedAt > 0 && waited > RECENTS_TRUST_MS && chatHasAnswers()) {
                 Prefs.markTranslatorShown(this, roots.get(0).getPackageName());
-                resumedCheckMic(now, armedAt, "Вернулись в уже открытый переводчик через «Недавние»");
+                resumedCheckMic(now, armedAt, "Вернулись в уже открытый переводчик через «Недавние»", false);
                 return;
             }
             if (waited > (bigWeb ? RESUME_WEB_WAIT_MS : Prefs.RESUME_WAIT_MS)) {
@@ -597,12 +597,15 @@ public class AutoClickService extends AccessibilityService {
     }
 
     /**
-     * Переводчик снова на экране. Но если он пролежал в «Недавних» долго, Canvas перезагружает страницу,
-     * и доступ к микрофону и камере надо просить заново. Поэтому не заканчиваем, а через секунду
-     * (пока интерфейс перестраивается) проверяем доступ так же, как после «Развернуть» — всё под заставкой,
-     * переводчик показываем, когда доступ подтверждён
+     * Переводчик снова на экране — будет ли он перезагружаться? Узнаём по его скрытой полоске:
+     *  • полоска видна сразу и пишет «Микрофон и камера готовы» — страница живая, доступ на ней уже выдан:
+     *    заканчиваем через полсекунды (не перезагрузилась ли за это время — увидим: полоска пропадёт);
+     *  • полоски не видно — Gemini перезагружает переводчик (страница грузится заново): ждём её под заставкой
+     *    и проходим доступ, как при обычном запуске, — с нажатием «Разрешить»;
+     *  • полоска есть, но доступа нет («Подготовить…») — касаемся её, как обычно.
+     * Всё под заставкой: переводчик показываем, когда доступ подтверждён
      */
-    private void resumedCheckMic(long now, long armedAt, String what) {
+    private void resumedCheckMic(long now, long armedAt, String what, boolean stripVisible) {
         restorePackages();
         String result = what + " за " + (now - armedAt) / 100 / 10.0 + " с";
         if (!Prefs.get(this).getBoolean(Prefs.AUTO_PERMS, true)) {
@@ -612,23 +615,20 @@ public class AutoClickService extends AccessibilityService {
         Prefs.continueAsLaunch(this);
         expandResult = result;
         expanded = true;
-        expandedAt = now + RESUME_MIC_DELAY_MS;
-        permsNotBefore = now + RESUME_MIC_DELAY_MS;
+        long delay = stripVisible ? RESUME_ALIVE_CHECK_MS : 0;
+        expandedAt = now + delay;
+        permsNotBefore = now + delay;
         warmupAt = 0;
-        step("переводчик на экране");
+        step(stripVisible ? "переводчик на экране" : "переводчика не видно — жду, пока загрузится");
         Prefs.extend(this, PERMS_WINDOW_MS, result + "; проверяю доступ к микрофону и камере…");
-        schedule(RESUME_MIC_DELAY_MS);
+        schedule(delay);
     }
 
-    /** Через сколько после возврата проверять доступ к микрофону: интерфейс переводчика может перестраиваться */
-    private static final long RESUME_MIC_DELAY_MS = 1000;
-    /**
-     * Возврат: кнопки переводчика столько не видно и окна разрешений нет — заканчиваем.
-     * Не меньше 5 с: долго пролежавший переводчик перезагружается и сам просит доступ — окно «Требуется разрешение»
-     * появляется через несколько секунд после возврата, и его надо дождаться под заставкой
-     */
-    private static final long RESUME_NO_STRIP_MS = 5000;
-    /** До этого момента доступ не проверяем (возврат из «Недавних»: ждём, пока переводчик перестроится) */
+    /** Полоска видна сразу: столько ждём, не начнётся ли перезагрузка, прежде чем верить «готовы» */
+    private static final long RESUME_ALIVE_CHECK_MS = 500;
+    /** Возврат: полоска переводчика так и не появилась и окна разрешений нет — заканчиваем */
+    private static final long RESUME_NO_STRIP_MS = 10_000;
+    /** До этого момента доступ не проверяем (возврат: ждём, не начнётся ли перезагрузка переводчика) */
     private long permsNotBefore;
 
     private long recentsOpenedAt;
@@ -868,7 +868,8 @@ public class AutoClickService extends AccessibilityService {
             case WARM_READY:
                 // Переводчик сам подтвердил доступ — он уже живой и нарисован. После «Разрешить» чуть ждём,
                 // пока закроется окно Gemini (раньше ждали 1,2 с)
-                finish(expandResult + (allowed != null ? allowed : "; доступ к микрофону и камере уже есть"),
+                finish(expandResult + (allowed != null ? allowed : "; доступ к микрофону и камере уже есть")
+                        + (permsNotBefore > 0 ? (loadMarks.isEmpty() ? " (переводчик не перезагружался)" : " (переводчик перезагрузился)") : ""),
                         allowed != null ? 450 : 250);
                 return;
             case WARM_DENIED:
@@ -934,7 +935,8 @@ public class AutoClickService extends AccessibilityService {
         } else if (permsNotBefore > 0 && allowTaps == 0 && now - expandedAt > RESUME_NO_STRIP_MS) {
             // Возврат из «Недавних»: переводчик на экране, но служба его кнопку не видит, и окна разрешений нет —
             // наугад у края не касаемся и заставку дольше не держим, просто заканчиваем
-            finish(expandResult + "; окна разрешений нет — похоже, доступ к микрофону сохранился", 0);
+            finish(expandResult + "; переводчик так и не появился для службы за " + RESUME_NO_STRIP_MS / 1000
+                    + " с, окна разрешений не было — проверку доступа пропустил", 0);
             return;
         } else if (now - expandedAt > EDGE_TAP_AFTER_MS) {
             // Кнопки с подписью нет: переводчик ещё грузится или он не на русском — касаемся у левого края
