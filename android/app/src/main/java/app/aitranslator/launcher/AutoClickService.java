@@ -632,8 +632,13 @@ public class AutoClickService extends AccessibilityService {
             resumeWatchMs = 0; // после такого простоя перезагрузки не было — не ждём
             step("простой " + idle + " — перезагрузки не жду");
         } else if (resumeIdleMs >= 0 && min >= 0 && resumeIdleMs >= min) {
-            resumeWatchMs = RESUME_EXPECT_RELOAD_MS;
-            step("простой " + idle + " — жду перезагрузку");
+            // После такого простоя Gemini уже перезагружал переводчик — и начинал не сразу (через ~7 с), а потом ещё
+            // и «Разрешить» с повторной перезагрузкой. Ждать всё это дольше, чем просто открыть ссылку заново
+            expanded = false;
+            permsNotBefore = 0;
+            resumeNote = "простой " + idle + " — после такого Gemini перезагружает переводчик, поэтому сразу открыл ссылку";
+            resumeFallback();
+            return;
         } else {
             resumeWatchMs = RESUME_WATCH_MS;
             step("простой " + idle + " — смотрю, будет ли перезагрузка");
@@ -657,8 +662,6 @@ public class AutoClickService extends AccessibilityService {
     private long resumeIdleMs = -1;
     /** Простой неизвестной длины: столько ждём перезагрузку, чтобы узнать, бывает ли она после такого простоя */
     private static final long RESUME_WATCH_MS = 8000;
-    /** Простой, после которого перезагрузка уже бывала: ждём её дольше */
-    private static final long RESUME_EXPECT_RELOAD_MS = 15_000;
 
     /** Страница переводчика начала грузиться уже после нажатия на иконку — Gemini её перезагрузил */
     private boolean infoLogged;
@@ -947,7 +950,7 @@ public class AutoClickService extends AccessibilityService {
                 // Переводчик сам подтвердил доступ — он уже живой и нарисован. После «Разрешить» чуть ждём,
                 // пока закроется окно Gemini (раньше ждали 1,2 с)
                 finish(expandResult + (allowed != null ? allowed : "; доступ к микрофону и камере уже есть")
-                        + (permsNotBefore > 0 ? (loadMarks.isEmpty() ? " (переводчик не перезагружался)" : " (переводчик перезагрузился)") : ""),
+                        + (permsNotBefore > 0 ? (newLoadMark() ? " (переводчик перезагрузился)" : " (переводчик не перезагружался)") : ""),
                         allowed != null ? 450 : 250);
                 return;
             case WARM_DENIED:
