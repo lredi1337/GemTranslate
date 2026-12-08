@@ -599,8 +599,8 @@ public class AutoClickService extends AccessibilityService {
     /**
      * Переводчик снова на экране. Но если он пролежал в «Недавних» долго, Canvas перезагружает страницу,
      * и доступ к микрофону и камере надо просить заново. Поэтому не заканчиваем, а через секунду
-     * (пока интерфейс перестраивается) проверяем доступ так же, как после «Развернуть». Заставку убираем сразу —
-     * переводчик виден, а окно «Разрешить», если появится, служба нажмёт сама
+     * (пока интерфейс перестраивается) проверяем доступ так же, как после «Развернуть» — всё под заставкой,
+     * переводчик показываем, когда доступ подтверждён
      */
     private void resumedCheckMic(long now, long armedAt, String what) {
         restorePackages();
@@ -610,7 +610,6 @@ public class AutoClickService extends AccessibilityService {
             return;
         }
         Prefs.continueAsLaunch(this);
-        hideSplash(0);
         expandResult = result;
         expanded = true;
         expandedAt = now + RESUME_MIC_DELAY_MS;
@@ -623,6 +622,8 @@ public class AutoClickService extends AccessibilityService {
 
     /** Через сколько после возврата проверять доступ к микрофону: интерфейс переводчика может перестраиваться */
     private static final long RESUME_MIC_DELAY_MS = 1000;
+    /** Возврат: кнопки переводчика столько не видно (и окна разрешений нет) — заканчиваем, не держа заставку */
+    private static final long RESUME_NO_STRIP_MS = 2000;
     /** До этого момента доступ не проверяем (возврат из «Недавних»: ждём, пока переводчик перестроится) */
     private long permsNotBefore;
 
@@ -926,9 +927,9 @@ public class AutoClickService extends AccessibilityService {
                 warmTapsSinceAllow++;
                 warmupMethod = "касание по кнопке";
             }
-        } else if (permsNotBefore > 0 && allowTaps == 0 && now - expandedAt > EDGE_TAP_AFTER_MS) {
+        } else if (permsNotBefore > 0 && allowTaps == 0 && now - expandedAt > RESUME_NO_STRIP_MS) {
             // Возврат из «Недавних»: переводчик на экране, но служба его кнопку не видит, и окна разрешений нет —
-            // наугад у края не касаемся (человек уже пользуется переводчиком), просто заканчиваем
+            // наугад у края не касаемся и заставку дольше не держим, просто заканчиваем
             finish(expandResult + "; окна разрешений нет — похоже, доступ к микрофону сохранился", 0);
             return;
         } else if (now - expandedAt > EDGE_TAP_AFTER_MS) {
