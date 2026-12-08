@@ -666,6 +666,17 @@ public class AutoClickService extends AccessibilityService {
     /** Страница переводчика начала грузиться уже после нажатия на иконку — Gemini её перезагрузил */
     private boolean infoLogged;
     private static final String PAGE_INFO = "gt-info";
+    /** Сколько после возврата ждать сведения страницы о простое (старая версия переводчика их не пишет) */
+    private static final long PAGE_INFO_WAIT_MS = 1500;
+
+    /** Число после ключа в подписи страницы («пауза=435» → 435); -1 — нет */
+    private static long pageNumber(String info, String key) {
+        int i = info.indexOf(key);
+        if (i < 0) return -1;
+        int j = i + key.length(), k = j;
+        while (k < info.length() && Character.isDigit(info.charAt(k))) k++;
+        try { return k > j ? Long.parseLong(info.substring(j, k)) : -1; } catch (NumberFormatException e) { return -1; }
+    }
 
     private String findPrefixed(AccessibilityNodeInfo n, int depth, String prefix) {
         if (n == null || depth > MAX_DEPTH) return null;
@@ -860,6 +871,24 @@ public class AutoClickService extends AccessibilityService {
             if (info != null) {
                 infoLogged = true;
                 step("страница: " + info.substring(PAGE_INFO.length()).trim());
+                // Страница спала в фоне (таймеры стояли) — Gemini её вот-вот перезагрузит, а потом ещё раз после
+                // «Разрешить». Быстрее сразу открыть ссылку. Не спала — перезагрузки не будет: заканчиваем без ожидания
+                long slept = pageNumber(info, "пауза=");
+                if (slept >= 5 && allowTaps == 0) {
+                    expanded = false;
+                    permsNotBefore = 0;
+                    resumeWatchUntil = 0;
+                    Prefs.noteResumeReload(this, resumeIdleMs, true);
+                    resumeNote = "страница спала в фоне " + slept + " с — после такого Gemini перезагружает переводчик, поэтому сразу открыл ссылку";
+                    resumeFallback();
+                    return;
+                }
+                if (slept == 0 && resumeWatchUntil > 0) {
+                    resumeWatchUntil = 0;
+                    step("страница не спала — перезагрузки не будет");
+                }
+            } else if (resumeWatchUntil > 0 && now - expandedAt > PAGE_INFO_WAIT_MS) {
+                infoLogged = true; // старая версия переводчика без сведений — дальше по простою, как раньше
             }
         }
         if (now < permsNotBefore) {

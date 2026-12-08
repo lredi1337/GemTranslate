@@ -594,8 +594,13 @@ try{if(window.__gtInner&&parent!==window){var gtPn=parent.navigator;['mediaDevic
                         + ' пауза=' + sec(gap) + ' токен=' + (tokExp ? sec(tokExp - now) : 'нет'));
                 };
                 document.addEventListener('visibilitychange', function () {
-                    if (document.hidden) { hiddenAt = Date.now(); return; }
-                    if (hiddenAt) { hiddenFor = Date.now() - hiddenAt; hiddenAt = 0; }
+                    var now = Date.now();
+                    // «пауза» — только за последнее сворачивание: сколько страница спала (таймеры стояли).
+                    // Уснувшую страницу Gemini после возврата перезагружает — по этому ярлык знает, ждать ли перезагрузку
+                    if (document.hidden) { hiddenAt = now; gap = 0; return; }
+                    if (hiddenAt) { hiddenFor = now - hiddenAt; hiddenAt = 0; }
+                    if (now - lastTick > 5000) gap = now - lastTick;
+                    lastTick = now;
                     paint();
                 });
                 // В фоне таймеры страницы стоят — большая пауза между тиками значит, что страница спала
