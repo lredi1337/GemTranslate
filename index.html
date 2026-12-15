@@ -198,7 +198,14 @@
             #dialog-lang-a, #dialog-lang-b { height: 2.75rem; }
         }
 
+        /* «Показать собеседнику»: окно проявляется и гаснет плавно; текст подбирает размер невидимым и проявляется уже готовым */
+        #show-modal { transition: opacity .22s ease; }
+        #show-modal.sm-fade { opacity: 0; }
+        #show-text { transition: opacity .22s ease; }
+        #show-text.sm-hide { opacity: 0; transition: none; }
+
         @media (prefers-reduced-motion: reduce) {
+            #show-modal, #show-text { transition: none !important; }
             .mic-listening, .scan-line, .animate-ping, .animate-pulse { animation: none !important; }
         }
     </style>
@@ -5700,23 +5707,71 @@ ${langHint}
 
         // Окно открыто поворотом телефона: вернули вертикально — закрываем само
         let showByRotation = false;
+        let showClosing = false;
+        let showFitTimer = 0, showCloseTimer = 0;
 
-        function openShowMode() {
+        function isShowOpen() {
+            return !els.showModal.classList.contains('hidden') && !showClosing;
+        }
+
+        /** Подобрать размер текста, пока его не видно, и проявить. delay — подождать, пока окно перестанет менять размер */
+        function refitShowSmooth(delay) {
+            els.showText.classList.add('sm-hide');
+            clearTimeout(showFitTimer);
+            showFitTimer = setTimeout(() => {
+                fitShowText();
+                requestAnimationFrame(() => els.showText.classList.remove('sm-hide'));
+            }, delay);
+        }
+
+        /** instant — без проявления окна: при повороте фон должен закрыть главный экран с первого кадра */
+        function openShowMode(instant) {
             showByRotation = false;
             const text = state.lastTranslation;
             if (!text) return;
             endMainVoiceForOtherAction();
+            clearTimeout(showCloseTimer);
+            const wasOpen = !els.showModal.classList.contains('hidden');
+            showClosing = false;
             els.showText.textContent = text;
             els.showText.lang = findLanguageObj(state.targetLang)?.bcp47 || '';
             els.showBox.classList.remove('rotate-180');
-            els.showModal.classList.remove('hidden');
-            requestAnimationFrame(fitShowText);
+            if (!wasOpen && instant !== true) {
+                els.showModal.classList.add('sm-fade');
+                els.showModal.classList.remove('hidden');
+                void els.showModal.offsetWidth;   // чтобы переход от прозрачного сработал
+            }
+            els.showModal.classList.remove('hidden', 'sm-fade');
+            refitShowSmooth(0);
         }
 
-        function closeShowMode() {
+        /** Открыть поворотом: фон сразу непрозрачный (главный экран боком не мелькает), текст проявится, когда поворот закончится */
+        function openShowModeByRotation() {
+            openShowMode(true);
+            showByRotation = true;
+            refitShowSmooth(180);
+        }
+
+        /** fade — погасить плавно (возврат телефона вертикально) */
+        function closeShowMode(fade) {
             showByRotation = false;
-            els.showModal.classList.add('hidden');
+            clearTimeout(showFitTimer);
+            clearTimeout(showCloseTimer);
             if (state.isSpeaking) stopSpeaking();
+            if (fade === true && !els.showModal.classList.contains('hidden')) {
+                showClosing = true;
+                els.showText.classList.add('sm-hide');
+                els.showModal.classList.add('sm-fade');
+                showCloseTimer = setTimeout(() => {
+                    showClosing = false;
+                    els.showModal.classList.add('hidden');
+                    els.showModal.classList.remove('sm-fade');
+                }, 230);
+                return;
+            }
+            showClosing = false;
+            els.showModal.classList.add('hidden');
+            els.showModal.classList.remove('sm-fade');
         }
 
         /* ---------- Поворот телефона: боком — перевод на весь экран, вертикально — обычный экран ----------
@@ -5728,38 +5783,39 @@ ${langHint}
         }
 
         function setupRotateShow() {
+            // Ширина, при которой последний раз решили «боком или нет». Пока она та же, смену высоты (клавиатура) не считаем поворотом
             let lastWidth = window.innerWidth;
             let wasLandscape = isWindowLandscape();
             let timer = 0;
             const onChange = () => {
                 const w = window.innerWidth;
                 if (w === lastWidth) return;
-                lastWidth = w;
                 const landscape = isWindowLandscape();
-                if (landscape === wasLandscape) return;
+                if (landscape === wasLandscape) return;   // промежуточный размер посреди поворота — ждём следующий
+                lastWidth = w;
                 wasLandscape = landscape;
-                const showOpen = !els.showModal.classList.contains('hidden');
                 if (!landscape) {
-                    if (showOpen && showByRotation) closeShowMode();
+                    if (isShowOpen() && showByRotation) closeShowMode(true);
                     return;
                 }
-                if (!rotateShowEnabled || showOpen || document.hidden) return;
+                if (!rotateShowEnabled || isShowOpen() || document.hidden) return;
                 if (Math.min(window.innerWidth, window.innerHeight) >= 600) return;
                 // Только с главного экрана, когда перевод готов и ничего не открыто поверх; запись голоса не прерываем
                 if (els.showBtn.disabled || !state.lastTranslation || micMode !== 'idle') return;
-                if (currentScreen() !== 'main' || !els.settingsModal.classList.contains('hidden')
+                if (!showClosing && currentScreen() !== 'main') return;
+                if (isCameraOpen() || isDialogOpen() || !els.historyModal.classList.contains('hidden')
+                    || !els.settingsModal.classList.contains('hidden')
                     || !els.langModal.classList.contains('hidden') || !els.modeDropdown.classList.contains('hidden')
                     || !els.arChipCard.classList.contains('hidden')) return;
                 if (document.activeElement === els.sourceText) els.sourceText.blur();
-                openShowMode();
-                showByRotation = true;
+                openShowModeByRotation();
             };
-            // Во время поворота размер меняется несколько раз — решаем, когда он успокоился
-            const schedule = () => { clearTimeout(timer); timer = setTimeout(onChange, 150); };
-            window.addEventListener('resize', schedule);
-            window.addEventListener('orientationchange', schedule);
-            if (window.visualViewport) window.visualViewport.addEventListener('resize', schedule);
-            if (screen.orientation && screen.orientation.addEventListener) screen.orientation.addEventListener('change', schedule);
+            // Решаем на первом же кадре нового размера (чтобы главный экран боком не мелькал) и ещё раз, когда размер успокоился
+            const handle = () => { onChange(); clearTimeout(timer); timer = setTimeout(onChange, 150); };
+            window.addEventListener('resize', handle);
+            window.addEventListener('orientationchange', handle);
+            if (window.visualViewport) window.visualViewport.addEventListener('resize', handle);
+            if (screen.orientation && screen.orientation.addEventListener) screen.orientation.addEventListener('change', handle);
         }
 
         /* ---------- Жесты ---------- */
@@ -6370,7 +6426,7 @@ ${langHint}
             document.getElementById('show-speak-btn').addEventListener('click', () => {
                 if (state.isSpeaking) stopSpeaking(); else speakText(state.lastTranslation, state.targetLang);
             });
-            window.addEventListener('resize', () => { if (!els.showModal.classList.contains('hidden')) fitShowText(); });
+            window.addEventListener('resize', () => { if (isShowOpen()) refitShowSmooth(150); });
             setupHistoryHandle();
             setupEdgeBackGesture();
             setupRotateShow();
@@ -7865,7 +7921,7 @@ ${langHint}
         let sessionRestoredTs = 0;
 
         function currentScreen() {
-            if (!els.showModal.classList.contains('hidden')) return showByRotation ? 'main' : 'show';
+            if (!els.showModal.classList.contains('hidden')) return (showByRotation || showClosing) ? 'main' : 'show';
             if (isCameraOpen()) return 'camera';
             if (isDialogOpen()) return 'dialog';
             if (!els.historyModal.classList.contains('hidden')) return 'history';
