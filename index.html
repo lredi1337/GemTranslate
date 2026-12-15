@@ -809,6 +809,7 @@ try{if(window.__gtInner&&parent!==window){var gtPn=parent.navigator;['mediaDevic
                 </div>
                 <div class="st-group">
                     <button type="button" class="st-row" id="st-toasts-row"><span><span data-i18n="set.toasts">Подсказки сверху</span><small data-i18n="set.toastsHint">Всплывающие сообщения о том, что произошло. Ошибки и «Отменить» видны всегда</small></span><span class="st-switch" role="switch" id="st-toasts" aria-checked="true"></span></button>
+                    <button type="button" class="st-row" id="st-rotate-row"><span><span data-i18n="set.rotate">Перевод на весь экран боком</span><small data-i18n="set.rotateHint">Поверните телефон горизонтально — перевод откроется крупно, вертикально — вернётся обычный экран</small></span><span class="st-switch" role="switch" id="st-rotate" aria-checked="true"></span></button>
                 </div>
                 <div class="st-group">
                     <button type="button" class="st-row" id="settings-history"><span><span data-i18n="history.open">История и избранное</span><small data-i18n="set.historyHint">Или потяните главный экран вниз</small></span><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg></button>
@@ -1684,7 +1685,7 @@ try{if(window.__gtInner&&parent!==window){var gtPn=parent.navigator;['mediaDevic
         const CLOUD_KEYS = new Set(['yx_ai_translator_langs', 'yx_ai_translator_mode', 'yx_ai_translator_history',
             'yx_ai_translator_recent_langs', 'yx_ai_translator_prefs', 'yx_ai_translator_dialog', 'yx_ai_translator_dialog_log', 'yx_ai_translator_session', 'yx_ai_translator_model', 'yx_ai_translator_tts_engine',
             // Настройки из ⚙: подсказки сверху, тема, что показывать под переводом. Без облака сбрасывались при каждом запуске
-            'gt.toasts', 'gt.theme', 'gt.infoPrefs']);
+            'gt.toasts', 'gt.theme', 'gt.infoPrefs', 'gt.rotateShow']);
         const LOCAL_TS_KEY = 'yx_ai_translator_ts';
         // Пока человек ничего не нажал, записи — это значения по умолчанию при запуске: они не должны затирать облако
         let userActed = false;
@@ -1888,7 +1889,7 @@ try{if(window.__gtInner&&parent!==window){var gtPn=parent.navigator;['mediaDevic
                 'upd.appHow': 'Долгое нажатие на иконку переводчика → «Настройки» → «Скачать новую версию»', 'upd.app': 'Обновить приложение', 'upd.appHint': 'Версия {version}: обновляется в настройках ярлыка', 'upd.appStarted': 'Скачивание APK откроется в браузере', 'upd.appCopied': 'Ссылка на APK скопирована: если браузер не открылся, вставьте её в Chrome',
                 'upd.version': 'Canvas от {date}', 'upd.dev': 'Версия для разработки', 'upd.failed': 'Не удалось связаться с GitHub. Попробуйте позже', 'upd.bad': 'Обновление ещё выкладывается. Попробуйте через минуту',
                 'upd.done': 'Обновлено. Перезапускаю…', 'upd.noCloud': 'Обновлено до перезапуска: хранилище Canvas недоступно',
-                'settings': 'Настройки', 'set.theme': 'Оформление', 'set.plastic': 'Пластик', 'set.classic': 'Классика', 'set.slow': 'Медленная речь', 'set.slowHint': 'Озвучка перевода в 0,7 раза медленнее', 'set.showUnder': 'Показывать под переводом', 'set.detected': 'Определённый язык', 'set.detectedHint': '«Определен: Русский»', 'set.speed': 'Модель и время ответа', 'set.voice': 'Размер записи голоса', 'set.voiceHint': '«Голос: сжатый, 6 КБ вместо 78 КБ»', 'set.historyHint': 'Или потяните главный экран вниз', 'set.toasts': 'Подсказки сверху', 'set.toastsHint': 'Всплывающие сообщения о том, что произошло. Ошибки и «Отменить» видны всегда',
+                'settings': 'Настройки', 'set.theme': 'Оформление', 'set.plastic': 'Пластик', 'set.classic': 'Классика', 'set.slow': 'Медленная речь', 'set.slowHint': 'Озвучка перевода в 0,7 раза медленнее', 'set.showUnder': 'Показывать под переводом', 'set.detected': 'Определённый язык', 'set.detectedHint': '«Определен: Русский»', 'set.speed': 'Модель и время ответа', 'set.voice': 'Размер записи голоса', 'set.voiceHint': '«Голос: сжатый, 6 КБ вместо 78 КБ»', 'set.historyHint': 'Или потяните главный экран вниз', 'set.toasts': 'Подсказки сверху', 'set.toastsHint': 'Всплывающие сообщения о том, что произошло. Ошибки и «Отменить» видны всегда', 'set.rotate': 'Перевод на весь экран боком', 'set.rotateHint': 'Поверните телефон горизонтально — перевод откроется крупно, вертикально — вернётся обычный экран',
                 'detectLang': 'Определить язык', 'detected': 'Определен: {lang}', 'didYouMean': 'Возможно, вы имели в виду:', 'recent': 'Недавние',
                 'input.placeholder': 'Введите текст', 'input.aria': 'Исходный текст', 'speakNow': 'Говорите…',
                 'paste': 'Вставить', 'paste.title': 'Вставить из буфера',
@@ -1970,7 +1971,7 @@ try{if(window.__gtInner&&parent!==window){var gtPn=parent.navigator;['mediaDevic
                 'upd.appHow': 'Long-press the translator icon → Settings → Download new version', 'upd.app': 'Update the app', 'upd.appHint': 'Version {version}: update it in the launcher settings', 'upd.appStarted': 'The APK download will open in the browser', 'upd.appCopied': "APK link copied: if the browser didn't open, paste it into Chrome",
                 'upd.version': 'Canvas from {date}', 'upd.dev': 'Development version', 'upd.failed': "Couldn't reach GitHub. Try again later", 'upd.bad': 'The update is still being published. Try again in a minute',
                 'upd.done': 'Updated. Restarting…', 'upd.noCloud': 'Updated until restart: Canvas storage is unavailable',
-                'settings': 'Settings', 'set.theme': 'Appearance', 'set.plastic': 'Plastic', 'set.classic': 'Classic', 'set.slow': 'Slow speech', 'set.slowHint': 'Read translations 0.7× slower', 'set.showUnder': 'Show under translation', 'set.detected': 'Detected language', 'set.detectedHint': '“Detected: Russian”', 'set.speed': 'Model and response time', 'set.voice': 'Voice recording size', 'set.voiceHint': '“Voice: compressed, 6 KB instead of 78 KB”', 'set.historyHint': 'Or pull the main screen down', 'set.toasts': 'Pop-up hints', 'set.toastsHint': 'Short messages about what just happened. Errors and “Undo” are always shown',
+                'settings': 'Settings', 'set.theme': 'Appearance', 'set.plastic': 'Plastic', 'set.classic': 'Classic', 'set.slow': 'Slow speech', 'set.slowHint': 'Read translations 0.7× slower', 'set.showUnder': 'Show under translation', 'set.detected': 'Detected language', 'set.detectedHint': '“Detected: Russian”', 'set.speed': 'Model and response time', 'set.voice': 'Voice recording size', 'set.voiceHint': '“Voice: compressed, 6 KB instead of 78 KB”', 'set.historyHint': 'Or pull the main screen down', 'set.toasts': 'Pop-up hints', 'set.toastsHint': 'Short messages about what just happened. Errors and “Undo” are always shown', 'set.rotate': 'Full-screen translation in landscape', 'set.rotateHint': 'Turn the phone sideways to show the translation large; turn it upright to get the normal screen back',
                 'detectLang': 'Detect language', 'detected': 'Detected: {lang}', 'didYouMean': 'Did you mean:', 'recent': 'Recent',
                 'input.placeholder': 'Enter text', 'input.aria': 'Source text', 'speakNow': 'Speak…',
                 'paste': 'Paste', 'paste.title': 'Paste from clipboard',
@@ -2933,6 +2934,10 @@ try{if(window.__gtInner&&parent!==window){var gtPn=parent.navigator;['mediaDevic
         const TOASTS_KEY = 'gt.toasts';
         let toastsEnabled = true;
         try { toastsEnabled = localStorage.getItem(TOASTS_KEY) !== 'off'; } catch {}
+        // Повернули телефон боком — перевод на весь экран (как в Google Переводчике)
+        const ROTATE_SHOW_KEY = 'gt.rotateShow';
+        let rotateShowEnabled = true;
+        try { rotateShowEnabled = localStorage.getItem(ROTATE_SHOW_KEY) !== 'off'; } catch {}
 
         /** Уведомление; action — кнопка в нём (например, «Отменить»), тогда оно висит дольше */
         function showToast(msg, type = 'info', { action } = {}) {
@@ -5529,6 +5534,7 @@ ${langHint}
                 row.querySelector('.st-switch').setAttribute('aria-checked', String(!!infoPrefs[row.dataset.pref])));
             document.getElementById('st-slow').setAttribute('aria-checked', String(!!state.slowSpeech));
             document.getElementById('st-toasts').setAttribute('aria-checked', String(toastsEnabled));
+            document.getElementById('st-rotate').setAttribute('aria-checked', String(rotateShowEnabled));
             document.body.classList.toggle('hide-detected', !infoPrefs.detected);
             renderUpdateRow();
         }
@@ -5666,6 +5672,12 @@ ${langHint}
                 if (!toastsEnabled) hideToast();
                 renderSettings();
             });
+            document.getElementById('st-rotate-row').addEventListener('click', () => {
+                rotateShowEnabled = !rotateShowEnabled;
+                try { localStorage.setItem(ROTATE_SHOW_KEY, rotateShowEnabled ? 'on' : 'off'); } catch {}
+                cloudQueue(ROTATE_SHOW_KEY, rotateShowEnabled ? 'on' : 'off');
+                renderSettings();
+            });
             document.getElementById('settings-history').addEventListener('click', () => { closeSettings(); openHistoryModal(); });
             document.getElementById('st-update-row').addEventListener('click', checkUpdates);
             document.getElementById('st-upd-canvas').addEventListener('click', installCanvasUpdate);
@@ -5686,7 +5698,11 @@ ${langHint}
             p.style.fontSize = `${lo}px`;
         }
 
+        // Окно открыто поворотом телефона: вернули вертикально — закрываем само
+        let showByRotation = false;
+
         function openShowMode() {
+            showByRotation = false;
             const text = state.lastTranslation;
             if (!text) return;
             endMainVoiceForOtherAction();
@@ -5698,8 +5714,47 @@ ${langHint}
         }
 
         function closeShowMode() {
+            showByRotation = false;
             els.showModal.classList.add('hidden');
             if (state.isSpeaking) stopSpeaking();
+        }
+
+        /* ---------- Поворот телефона: боком — перевод на весь экран, вертикально — обычный экран ----------
+         * Ориентацию берём у экрана, а не у окна: открытая клавиатура в портрете делает окно «широким», но это не поворот.
+         * Только на телефонах — у планшета экран боком обычное положение */
+        function isScreenLandscape() {
+            const type = screen.orientation && screen.orientation.type;
+            if (type) return type.startsWith('landscape');
+            if (typeof window.orientation === 'number') return Math.abs(window.orientation) === 90;
+            return screen.width > screen.height;
+        }
+
+        function setupRotateShow() {
+            let wasLandscape = isScreenLandscape();
+            const onChange = () => {
+                const landscape = isScreenLandscape();
+                if (landscape === wasLandscape) return;
+                wasLandscape = landscape;
+                const showOpen = !els.showModal.classList.contains('hidden');
+                if (!landscape) {
+                    if (showOpen && showByRotation) closeShowMode();
+                    return;
+                }
+                if (!rotateShowEnabled || showOpen || document.hidden) return;
+                if (Math.min(screen.width, screen.height) >= 600) return;
+                // Только с главного экрана, когда перевод готов и ничего не открыто поверх; запись голоса не прерываем
+                if (els.showBtn.disabled || !state.lastTranslation || micMode !== 'idle') return;
+                if (currentScreen() !== 'main' || !els.settingsModal.classList.contains('hidden')
+                    || !els.langModal.classList.contains('hidden') || !els.modeDropdown.classList.contains('hidden')
+                    || !els.arChipCard.classList.contains('hidden')) return;
+                if (document.activeElement === els.sourceText) els.sourceText.blur();
+                openShowMode();
+                showByRotation = true;
+            };
+            if (screen.orientation && screen.orientation.addEventListener) screen.orientation.addEventListener('change', onChange);
+            window.addEventListener('orientationchange', onChange);
+            // Запасной путь: где события поворота не доходят (страница во вложенном окне), ловим по изменению размера
+            window.addEventListener('resize', () => setTimeout(onChange, 50));
         }
 
         /* ---------- Жесты ---------- */
@@ -6313,6 +6368,7 @@ ${langHint}
             window.addEventListener('resize', () => { if (!els.showModal.classList.contains('hidden')) fitShowText(); });
             setupHistoryHandle();
             setupEdgeBackGesture();
+            setupRotateShow();
             els.didYouMean.addEventListener('click', () => {
                 const fixed = els.didYouMean.dataset.suggestion;
                 if (!fixed) return;
@@ -7804,7 +7860,7 @@ ${langHint}
         let sessionRestoredTs = 0;
 
         function currentScreen() {
-            if (!els.showModal.classList.contains('hidden')) return 'show';
+            if (!els.showModal.classList.contains('hidden')) return showByRotation ? 'main' : 'show';
             if (isCameraOpen()) return 'camera';
             if (isDialogOpen()) return 'dialog';
             if (!els.historyModal.classList.contains('hidden')) return 'history';
@@ -7897,6 +7953,7 @@ ${langHint}
         function restoreUiPrefs() {
             try { toastsEnabled = localStorage.getItem(TOASTS_KEY) !== 'off'; } catch {}
             if (!toastsEnabled) hideToast();
+            try { rotateShowEnabled = localStorage.getItem(ROTATE_SHOW_KEY) !== 'off'; } catch {}
             try { Object.assign(infoPrefs, JSON.parse(localStorage.getItem(INFO_PREFS_KEY) || '{}')); } catch {}
             let theme = 'plastic';
             try { theme = localStorage.getItem(THEME_KEY) || 'plastic'; } catch {}
