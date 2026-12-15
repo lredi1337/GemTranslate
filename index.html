@@ -6444,7 +6444,18 @@ ${langHint}
                 else showToast(t('copy.failed'), 'error');
             });
             // Клавиатура, поворот экрана, варианты перевода — размер полотна изменился, подбираем шрифт заново
-            if (window.ResizeObserver) new ResizeObserver(scheduleFitText).observe(els.sheetScroll);
+            // Подбираем сразу, до отрисовки кадра: через requestAnimationFrame после поворота успевал мелькнуть
+            // кадр со шрифтом от прежнего положения (мелкий текст и «К переводу»), а потом текст прыгал
+            if (window.ResizeObserver) {
+                let lastW = 0, lastH = 0;
+                new ResizeObserver(() => {
+                    const w = els.sheetScroll.clientWidth, h = els.sheetScroll.clientHeight;
+                    if (w === lastW && h === lastH) return;
+                    lastW = w; lastH = h;
+                    cancelAnimationFrame(fitTextFrame);
+                    fitMainText();
+                }).observe(els.sheetScroll);
+            }
             els.sheetScroll.addEventListener('scroll', updateJumpToTranslation, { passive: true });
             els.jumpToTranslation.addEventListener('click', () => {
                 const box = els.sheetScroll;
