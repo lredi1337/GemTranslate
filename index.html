@@ -5720,19 +5720,22 @@ ${langHint}
         }
 
         /* ---------- Поворот телефона: боком — перевод на весь экран, вертикально — обычный экран ----------
-         * Ориентацию берём у экрана, а не у окна: открытая клавиатура в портрете делает окно «широким», но это не поворот.
-         * Только на телефонах — у планшета экран боком обычное положение */
-        function isScreenLandscape() {
-            const type = screen.orientation && screen.orientation.type;
-            if (type) return type.startsWith('landscape');
-            if (typeof window.orientation === 'number') return Math.abs(window.orientation) === 90;
-            return screen.width > screen.height;
+         * Смотрим на размер окна: внутри Gemini события поворота экрана доходят не всегда, а размер окна меняется всегда.
+         * Решаем заново только когда поменялась ширина: клавиатура меняет лишь высоту, это не поворот.
+         * Только на телефонах — у планшета боком низкое окно не бывает */
+        function isWindowLandscape() {
+            return window.innerWidth > window.innerHeight;
         }
 
         function setupRotateShow() {
-            let wasLandscape = isScreenLandscape();
+            let lastWidth = window.innerWidth;
+            let wasLandscape = isWindowLandscape();
+            let timer = 0;
             const onChange = () => {
-                const landscape = isScreenLandscape();
+                const w = window.innerWidth;
+                if (w === lastWidth) return;
+                lastWidth = w;
+                const landscape = isWindowLandscape();
                 if (landscape === wasLandscape) return;
                 wasLandscape = landscape;
                 const showOpen = !els.showModal.classList.contains('hidden');
@@ -5741,7 +5744,7 @@ ${langHint}
                     return;
                 }
                 if (!rotateShowEnabled || showOpen || document.hidden) return;
-                if (Math.min(screen.width, screen.height) >= 600) return;
+                if (Math.min(window.innerWidth, window.innerHeight) >= 600) return;
                 // Только с главного экрана, когда перевод готов и ничего не открыто поверх; запись голоса не прерываем
                 if (els.showBtn.disabled || !state.lastTranslation || micMode !== 'idle') return;
                 if (currentScreen() !== 'main' || !els.settingsModal.classList.contains('hidden')
@@ -5751,10 +5754,12 @@ ${langHint}
                 openShowMode();
                 showByRotation = true;
             };
-            if (screen.orientation && screen.orientation.addEventListener) screen.orientation.addEventListener('change', onChange);
-            window.addEventListener('orientationchange', onChange);
-            // Запасной путь: где события поворота не доходят (страница во вложенном окне), ловим по изменению размера
-            window.addEventListener('resize', () => setTimeout(onChange, 50));
+            // Во время поворота размер меняется несколько раз — решаем, когда он успокоился
+            const schedule = () => { clearTimeout(timer); timer = setTimeout(onChange, 150); };
+            window.addEventListener('resize', schedule);
+            window.addEventListener('orientationchange', schedule);
+            if (window.visualViewport) window.visualViewport.addEventListener('resize', schedule);
+            if (screen.orientation && screen.orientation.addEventListener) screen.orientation.addEventListener('change', schedule);
         }
 
         /* ---------- Жесты ---------- */
