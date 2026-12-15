@@ -1268,6 +1268,7 @@ try{if(window.__gtInner&&parent!==window){var gtPn=parent.navigator;['mediaDevic
             'https://raw.githubusercontent.com/lredi1337/GemTranslate/main/',
             'https://cdn.jsdelivr.net/gh/lredi1337/GemTranslate@main/'
         ];
+        const UPDATE_API = 'https://api.github.com/repos/lredi1337/GemTranslate/contents/';
         const APK_URL = 'https://github.com/lredi1337/GemTranslate/releases/latest/download/Translator.apk';
         function revealPage() {
             clearTimeout(window.__gtRevealTimer);
@@ -5578,7 +5579,28 @@ ${langHint}
             if (app) document.getElementById('st-upd-app-hint').textContent = t('upd.appHint', { version: app.name });
         }
         /** Файл из репозитория (ветка main): сначала напрямую с GitHub, если не вышло — через jsDelivr */
+        /** Файл из репозитория через API GitHub: без кэша, свежий сразу после выхода сборки (CDN у raw держит старое до 5 минут).
+         * Без входа — около 60 запросов в час, для проверки по кнопке хватает. Ответ — JSON с содержимым в base64 (файлы до 1 МБ) */
+        async function fetchUpdateFileApi(name) {
+            const ctrl = new AbortController();
+            const timer = setTimeout(() => ctrl.abort(), 20000);
+            try {
+                const r = await fetch(`${UPDATE_API}${name}?ref=main`, { cache: 'no-store', signal: ctrl.signal });
+                if (!r.ok) return null;
+                const j = await r.json();
+                if (j.encoding !== 'base64' || typeof j.content !== 'string' || !j.content) return null;
+                const bin = atob(j.content.replace(/\s/g, ''));
+                const bytes = new Uint8Array(bin.length);
+                for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                return new TextDecoder('utf-8').decode(bytes);
+            } catch { return null; } finally { clearTimeout(timer); }
+        }
         async function fetchUpdateFile(name, asText) {
+            // Сначала API GitHub (всегда свежее), не вышло — как раньше, через raw и jsDelivr
+            const fresh = await fetchUpdateFileApi(name);
+            if (fresh != null) {
+                try { return asText ? fresh : JSON.parse(fresh); } catch {}
+            }
             for (const base of UPDATE_SOURCES) {
                 const ctrl = new AbortController();
                 const timer = setTimeout(() => ctrl.abort(), 20000);
